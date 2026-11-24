@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><script src="../vendor/SignalsmithStretch.js"></script>
+<script>
+window.purity = async function(args){
+  const [preset, semis, f0, mode] = args;
+  const sr = 44100, dur = 6;
+  const oc = new OfflineAudioContext(2, sr*dur, sr);
+  const b = oc.createBuffer(2, sr*dur, sr);
+  for (let c=0;c<2;c++){ const d=b.getChannelData(c); for (let i=0;i<d.length;i++) d[i]=0.5*Math.sin(2*Math.PI*f0*i/sr); }
+  const st = await SignalsmithStretch(oc); if (preset!=='default') await st.configure({preset}); else await st.configure({preset:'default'});
+  if (mode === 'buffer') { await st.addBuffers([b.getChannelData(0), b.getChannelData(1)]); await st.schedule({active:true, input:0, rate:1, semitones:semis, output:0}); }
+  else { const src = oc.createBufferSource(); src.buffer=b; src.connect(st); src.start(0); await st.schedule({active:true, semitones:semis}); }
+  st.connect(oc.destination);
+  const y = (await oc.startRendering()).getChannelData(0);
+  const N = 65536, a0 = sr*2;
+  const re = new Float64Array(N), im = new Float64Array(N);
+  let rms = 0; for (let i=0;i<N;i++){ const v=y[a0+i]; rms+=v*v; re[i]=v*(0.5-0.5*Math.cos(2*Math.PI*i/N)); }
+  rms = Math.sqrt(rms/N);
+  // iterative radix-2 FFT
+  for (let i=1,j=0;i<N;i++){ let bit=N>>1; for(;j&bit;bit>>=1) j^=bit; j^=bit; if(i<j){[re[i],re[j]]=[re[j],re[i]];} }
+  for (let len=2;len<=N;len<<=1){ const ang=-2*Math.PI/len; for(let i=0;i<N;i+=len){ for(let k=0;k<len/2;k++){ const c=Math.cos(ang*k), s=Math.sin(ang*k); const a=i+k, b=a+len/2; const tr=re[b]*c-im[b]*s, ti=re[b]*s+im[b]*c; re[b]=re[a]-tr; im[b]=im[a]-ti; re[a]+=tr; im[a]+=ti; } } }
+  let tot=0, pk=0, pki=0; const P = new Float64Array(N/2); for (let k=1;k<N/2;k++){ P[k]=re[k]*re[k]+im[k]*im[k]; tot+=P[k]; if(P[k]>pk){pk=P[k];pki=k;} }
+  let band=0; for (let k=Math.max(1,pki-6);k<=Math.min(N/2-1,pki+6);k++) band+=P[k];
+  const fPeak = pki*sr/N;
+  let d2=0; for (let i=a0+1;i<a0+N-1;i++) d2=Math.max(d2, Math.abs(y[i+1]-2*y[i]+y[i-1]));
+  const ideal = rms*Math.SQRT2*Math.pow(2*Math.PI*fPeak/sr,2);
+  const snrDb = +(10*Math.log10(band/Math.max(1e-30, tot-band))).toFixed(1);
+  const d2ratio = +(d2/ideal).toFixed(2), fHz = +fPeak.toFixed(1), level = +rms.toFixed(3);
+  return {preset, mode, semis, fHz, level, snrDb, d2ratio};
+};
+</script>

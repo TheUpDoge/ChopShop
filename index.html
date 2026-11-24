@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chop Shop</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Chopped and screwed in your browser. Slow it down, pitch it down, chop it on the beat.">
+<meta name="theme-color" content="#140a1f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Bungee&family=Permanent+Marker&family=VT323&display=swap">
+<style>
+/* Layout: one phone-width column (the tape deck) with a thumb dock pinned to the bottom edge.
+   Look: Houston gray-tape era. Lean purple on aubergine, beveled 90s buttons, VFD counters. */
+:root {
+  color-scheme: dark;
+  --bg: #140a1f;          /* aubergine night */
+  --panel: #1e1030;       /* deck body */
+  --panel-2: #2a1744;     /* raised control */
+  --well: #0d0616;        /* recessed screen */
+  --line: #3b2459;
+  --bevel-hi: #5a3a86;
+  --bevel-lo: #0a0412;
+  --fg: #f1e9ff;          /* styrofoam white */
+  --muted: #a993c9;
+  --dim: #6f5a8f;
+  --lean: #9d4dff;        /* the purple */
+  --lean-hi: #c9a0ff;
+  --lean-deep: #5b1fa8;
+  --vfd: #dcc8ff;         /* counter glow */
+  --tape: #9a97a3;        /* gray tape label */
+  --tape-ink: #1b1426;
+  --rec: #ff4d6a;
+  --ok: #7be0b0;
+  --scan: rgb(255 255 255 / 0.018);
+  --glow: rgb(157 77 255 / 0.45);
+
+  --f-display: "Bungee", "Arial Black", Impact, system-ui, sans-serif;
+  --f-label: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+  --f-vfd: "VT323", ui-monospace, "Courier New", monospace;
+  --f-marker: "Permanent Marker", "Comic Sans MS", "Chalkboard SE", cursive;
+
+  --dock-h: 92px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image:
+    repeating-linear-gradient(to bottom, transparent 0 2px, var(--scan) 2px 3px),
+    radial-gradient(120% 60% at 50% -10%, var(--lean-deep) 0%, transparent 60%);
+  background-attachment: fixed;
+  color: var(--fg);
+  font: 500 16px/1.4 var(--f-label);
+  min-height: 100%;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--lean-hi); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+.wrap {
+  max-width: 620px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 18px calc(var(--dock-h) + 40px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  gap: 22px;
+}
+
+/* ---------- header */
+.top { display: flex; align-items: end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mark { margin: 0; font: 400 clamp(34px, 9vw, 52px)/0.9 var(--f-display); letter-spacing: 0.01em; color: var(--fg); text-shadow: 0 0 18px var(--glow), 3px 3px 0 var(--lean-deep); }
+.mark span { color: var(--lean-hi); }
+.tag { margin: 6px 0 0; font: 600 15px/1.2 var(--f-label); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.bpm-chip { font: 400 26px/1 var(--f-vfd); color: var(--vfd); background: var(--well); border: 2px solid; border-color: var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo); padding: 6px 10px 4px; min-width: 112px; text-align: right; text-shadow: 0 0 8px var(--glow); }
+.bpm-chip small { font-size: 18px; color: var(--muted); }
+
+/* ---------- bevel kit */
+.bevel { background: var(--panel-2); border: 2px solid; border-color: var(--bevel-hi) var(--bevel-lo) var(--bevel-lo) var(--bevel-hi); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 14px; background: var(--panel-2); border: 2px solid; border-color: var(--bevel-hi) var(--bevel-lo) var(--bevel-lo) var(--bevel-hi); font: 400 15px/1 var(--f-display); letter-spacing: 0.02em; text-transform: uppercase; color: var(--fg); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.btn:active, .btn.is-down { border-color: var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo); background: var(--panel); }
+.btn[aria-pressed="true"] { background: var(--lean-deep); border-color: var(--bevel-lo) var(--lean-hi) var(--lean-hi) var(--bevel-lo); color: var(--fg); box-shadow: inset 0 0 14px var(--glow); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn.small { min-height: 36px; padding: 6px 10px; font-size: 13px; }
+
+.seg { display: flex; gap: 0; }
+.seg .btn { flex: 1 1 0; min-width: 0; padding-inline: 6px; font-size: 13px; }
+.seg .btn + .btn { border-left-width: 0; }
+
+.label { font: 700 13px/1 var(--f-label); letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+.readout { font: 400 24px/1 var(--f-vfd); color: var(--vfd); text-shadow: 0 0 8px var(--glow); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.readout small { font-size: 18px; color: var(--muted); text-shadow: none; }
+
+/* ---------- loader */
+.loader { display: grid; gap: 10px; }
+.load-row { display: flex; gap: 8px; }
+.load-row .btn { flex: 0 0 auto; }
+.url { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 8px 12px; background: var(--well); border: 2px solid; border-color: var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo); font: 400 20px/1 var(--f-vfd); color: var(--vfd); }
+.url::placeholder { color: var(--dim); }
+.formats { margin: 0; font-size: 14px; color: var(--dim); letter-spacing: 0.04em; }
+.status { margin: 0; min-height: 1.4em; font-size: 15px; color: var(--muted); }
+.status.err { color: var(--rec); }
+.status.ok { color: var(--ok); }
+.ia-pick { min-height: 44px; padding: 6px 10px; background: var(--well); border: 2px solid var(--line); font: 400 19px/1 var(--f-vfd); color: var(--vfd); width: 100%; }
+
+/* ---------- tape deck */
+.deck { padding: 12px; display: grid; gap: 10px; }
+.tape-label { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--tape); color: var(--tape-ink); border-radius: 3px; box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.18); min-width: 0; }
+.side { flex: 0 0 auto; font: 400 13px/1 var(--f-display); padding: 4px 6px; border: 2px solid var(--tape-ink); }
+.title { flex: 1 1 auto; min-width: 0; font: 400 clamp(17px, 4.6vw, 22px)/1.15 var(--f-marker); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.screen { position: relative; background: var(--well); border: 2px solid; border-color: var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo); }
+#deckCanvas { display: block; width: 100%; height: 112px; touch-action: pan-y; }
+#overCanvas { display: block; width: 100%; height: 46px; cursor: pointer; touch-action: none; border-top: 1px solid var(--line); }
+.flash { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 2px var(--lean-hi), inset 0 0 30px var(--glow); opacity: 0; transition: opacity 0.25s ease-out; }
+.flash.on { opacity: 1; transition: none; }
+.deck-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.loop-len { display: flex; align-items: center; gap: 8px; }
+.loop-len .seg { width: 168px; }
+.grid-tools { display: flex; gap: 6px; align-items: center; }
+
+/* ---------- screw it + presets */
+.screw-it { width: 100%; min-height: 76px; font-size: clamp(26px, 7vw, 36px); background: linear-gradient(180deg, var(--lean) 0%, var(--lean-deep) 100%); border-color: var(--lean-hi) var(--bevel-lo) var(--bevel-lo) var(--lean-hi); text-shadow: 2px 2px 0 var(--bevel-lo); box-shadow: 0 0 28px var(--glow); }
+.screw-it:active { background: var(--lean-deep); }
+.presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.presets .btn { font-size: 14px; padding-inline: 4px; }
+
+/* ---------- faders */
+.ctl { display: grid; gap: 8px; }
+.ctl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.fader { position: relative; height: 56px; }
+.fader input[type="range"] { position: absolute; inset: 0; width: 100%; height: 56px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; touch-action: none; }
+.fader .rail { position: absolute; left: 0; right: 0; top: 50%; height: 12px; transform: translateY(-50%); background: var(--well); border: 2px solid; border-color: var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo); pointer-events: none; }
+.fader .zone { position: absolute; top: 50%; height: 12px; transform: translateY(-50%); background: repeating-linear-gradient(135deg, var(--lean) 0 6px, var(--lean-deep) 6px 12px); opacity: 0.9; pointer-events: none; left: calc(16px + (100% - 32px) * 0.2); width: calc((100% - 32px) * 0.3); }
+.fader .center { position: absolute; top: 12px; bottom: 12px; width: 2px; left: calc(50% - 1px); background: var(--dim); pointer-events: none; }
+.fader input[type="range"]::-webkit-slider-runnable-track { height: 56px; background: transparent; border: 0; }
+.fader input[type="range"]::-moz-range-track { height: 56px; background: transparent; border: 0; }
+.fader input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 32px; height: 52px; margin-top: 2px;
+  background: linear-gradient(180deg, var(--panel-2) 0 46%, var(--fg) 46% 54%, var(--panel-2) 54% 100%);
+  border: 2px solid; border-color: var(--lean-hi) var(--bevel-lo) var(--bevel-lo) var(--lean-hi); border-radius: 3px; box-shadow: 0 3px 8px rgb(0 0 0 / 0.5);
+}
+.fader input[type="range"]::-moz-range-thumb {
+  width: 28px; height: 48px;
+  background: linear-gradient(180deg, var(--panel-2) 0 46%, var(--fg) 46% 54%, var(--panel-2) 54% 100%);
+  border: 2px solid; border-color: var(--lean-hi) var(--bevel-lo) var(--bevel-lo) var(--lean-hi); border-radius: 3px;
+}
+.fader input[type="range"]:focus-visible { outline: none; }
+.fader input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--lean-hi); outline-offset: 2px; }
+.scale { position: relative; height: 16px; font: 600 12px/1 var(--f-label); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+.scale span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.scale .zone-name { color: var(--lean-hi); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.row2 > div { display: grid; gap: 8px; min-width: 0; }
+.hint { margin: 0; font-size: 14px; color: var(--dim); }
+
+/* ---------- section rule */
+.sect { display: grid; gap: 14px; padding-top: 16px; border-top: 2px dashed var(--line); }
+.sect h2 { margin: 0; font: 400 18px/1 var(--f-display); color: var(--lean-hi); letter-spacing: 0.02em; }
+.sect-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* ---------- export */
+.exp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 8px var(--rec); }
+.btn.recording { background: var(--rec); color: var(--tape-ink); border-color: var(--fg) var(--bevel-lo) var(--bevel-lo) var(--fg); }
+.btn.recording .rec-dot { background: var(--tape-ink); box-shadow: none; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0.2; } }
+.progress { height: 14px; background: var(--well); border: 2px solid; border-color: var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo); }
+.progress i { display: block; height: 100%; width: 0%; background: repeating-linear-gradient(90deg, var(--lean) 0 8px, var(--lean-deep) 8px 12px); }
+.result { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; background: var(--well); border: 2px solid var(--line); }
+.result .readout { font-size: 20px; white-space: normal; overflow-wrap: anywhere; min-width: 0; flex: 1 1 200px; }
+
+/* ---------- footer */
+.foot { display: grid; gap: 12px; color: var(--dim); font-size: 14px; }
+.badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.badge88 { width: 88px; height: 31px; display: grid; place-items: center; text-align: center; font: 400 10px/1.05 var(--f-display); color: var(--fg); background: var(--panel-2); border: 2px solid; border-color: var(--bevel-hi) var(--bevel-lo) var(--bevel-lo) var(--bevel-hi); }
+.badge88.alt { background: var(--tape); color: var(--tape-ink); font-family: var(--f-marker); font-size: 12px; }
+.badge88.lean { background: var(--lean-deep); }
+.keys { margin: 0; line-height: 1.7; }
+kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well); border: 1px solid var(--line); padding: 1px 6px; }
+.foot a { color: var(--lean-hi); }
+
+/* ---------- thumb dock */
+.dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  background: var(--panel);
+  border-top: 2px solid var(--bevel-hi);
+  box-shadow: 0 -10px 30px rgb(0 0 0 / 0.55);
+  padding-top: 10px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.dock-in { max-width: 588px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1.9fr 1fr; gap: 10px; height: calc(var(--dock-h) - 20px); }
+.dock .btn { height: 100%; font-size: 17px; }
+.play-ico { width: 0; height: 0; border-left: 16px solid currentColor; border-top: 10px solid transparent; border-bottom: 10px solid transparent; }
+.pause-ico { width: 16px; height: 20px; border-left: 5px solid currentColor; border-right: 5px solid currentColor; }
+.chop-pad { flex-direction: column; gap: 3px; font-size: 26px !important; background: linear-gradient(180deg, var(--panel-2), var(--lean-deep)); }
+.chop-pad small { font: 600 12px/1 var(--f-label); letter-spacing: 0.14em; color: var(--lean-hi); text-transform: uppercase; }
+.chop-pad.is-down { background: var(--lean); box-shadow: 0 0 30px var(--glow), inset 0 0 18px var(--bevel-lo); }
+
+/* ---------- drop overlay */
+.drop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgb(20 10 31 / 0.88); border: 4px dashed var(--lean-hi); font: 400 clamp(28px, 8vw, 48px)/1.1 var(--f-display); color: var(--lean-hi); text-align: center; padding: 24px; pointer-events: none; }
+
+@media (max-width: 420px) {
+  .row2 { grid-template-columns: 1fr; }
+  .presets .btn { font-size: 12px; }
+  .seg .btn { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash { transition: none; }
+  .btn.recording .rec-dot { animation: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <h1 class="mark">CHOP <span>SHOP</span></h1>
+      <p class="tag">Chopped up, not slopped up</p>
+    </div>
+    <div class="bpm-chip" id="bpmChip" title="Detected tempo, after speed"><span id="bpmVal">--</span> <small>BPM</small></div>
+  </header>
+
+  <section class="loader" aria-label="Load a track">
+    <div class="load-row">
+      <button class="btn" id="openBtn" type="button">Open file</button>
+      <input class="url" id="urlInput" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="or paste a link">
+      <button class="btn" id="urlBtn" type="button">Load</button>
+    </div>
+    <select class="ia-pick" id="iaPick" hidden aria-label="Pick a track from this archive.org item"></select>
+    <p class="formats">mp3 · mp4 · wav · m4a · ogg · flac · direct links · archive.org pages. Or drag a file anywhere on the page.</p>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.mp4,.m4a,.m4v,.mov,.wav,.ogg,.oga,.opus,.flac,.aac,.webm" hidden>
+  </section>
+
+  <section class="deck bevel" aria-label="Deck">
+    <div class="tape-label">
+      <span class="side">A</span>
+      <span class="title" id="trackTitle">Demo beat</span>
+      <span class="readout" id="timeRead" style="color: var(--tape-ink); text-shadow: none;">0:00</span>
+    </div>
+    <div class="screen">
+      <canvas id="deckCanvas" aria-label="Zoomed waveform around the playhead, with the beat grid"></canvas>
+      <canvas id="overCanvas" aria-label="Whole track. Tap or drag to seek."></canvas>
+      <div class="flash" id="flash"></div>
+    </div>
+    <div class="deck-foot">
+      <div class="loop-len">
+        <span class="label">Loop</span>
+        <div class="seg" role="radiogroup" aria-label="Loop length" id="loopLen">
+          <button class="btn small" type="button" data-bars="1" aria-pressed="false">1</button>
+          <button class="btn small" type="button" data-bars="2" aria-pressed="false">2</button>
+          <button class="btn small" type="button" data-bars="4" aria-pressed="true">4</button>
+          <button class="btn small" type="button" data-bars="8" aria-pressed="false">8</button>
+        </div>
+        <span class="label">bars</span>
+      </div>
+      <div class="grid-tools">
+        <span class="label">Grid</span>
+        <button class="btn small" type="button" id="halfBtn" title="Halve the tempo grid">½×</button>
+        <button class="btn small" type="button" id="dblBtn" title="Double the tempo grid">2×</button>
+        <button class="btn small" type="button" id="shiftBtn" title="Move the bar line one beat later">Shift</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="ctl" aria-label="Screw it">
+    <button class="btn screw-it" id="screwBtn" type="button">Screw it</button>
+    <div class="presets" role="radiogroup" aria-label="Style presets">
+      <button class="btn" type="button" data-preset="screw" aria-pressed="false">Screw</button>
+      <button class="btn" type="button" data-preset="watts" aria-pressed="false">5000 Watts</button>
+      <button class="btn" type="button" data-preset="orig" aria-pressed="true">Original</button>
+    </div>
+  </section>
+
+  <section class="ctl" aria-label="Speed">
+    <div class="ctl-head">
+      <label class="label" for="speed">Speed</label>
+      <span class="readout" id="speedRead">100% <small>· original</small></span>
+    </div>
+    <div class="fader">
+      <div class="rail"></div><div class="zone"></div>
+      <input id="speed" type="range" min="50" max="100" step="0.5" value="100" aria-describedby="speedScale">
+    </div>
+    <div class="scale" id="speedScale" aria-hidden="true">
+      <span style="left: 16px; transform: none;">50%</span>
+      <span class="zone-name" style="left: calc(16px + (100% - 32px) * 0.35);">Screw zone</span>
+      <span style="right: 16px; left: auto; transform: none;">100%</span>
+    </div>
+  </section>
+
+  <section class="ctl" aria-label="Pitch">
+    <div class="ctl-head">
+      <label class="label" for="pitch">Pitch</label>
+      <span class="readout" id="pitchRead">0 st</span>
+    </div>
+    <div class="fader">
+      <div class="rail"></div><div class="center"></div>
+      <input id="pitch" type="range" min="-12" max="12" step="0.5" value="0">
+    </div>
+    <div class="scale" aria-hidden="true">
+      <span style="left: 16px; transform: none;">−12</span>
+      <span style="left: 50%;">0</span>
+      <span style="right: 16px; left: auto; transform: none;">+12</span>
+    </div>
+    <div class="row2">
+      <div>
+        <span class="label">Octave</span>
+        <div class="seg" role="radiogroup" aria-label="Octave" id="octave">
+          <button class="btn" type="button" data-oct="-1" aria-pressed="false">−1</button>
+          <button class="btn" type="button" data-oct="0" aria-pressed="true">0</button>
+          <button class="btn" type="button" data-oct="1" aria-pressed="false">+1</button>
+        </div>
+      </div>
+      <div>
+        <span class="label">When speed drops</span>
+        <div class="seg" role="radiogroup" aria-label="Key mode" id="keyMode">
+          <button class="btn" type="button" data-key="vinyl" aria-pressed="true">Pitch drops</button>
+          <button class="btn" type="button" data-key="lock" aria-pressed="false">Key lock</button>
+        </div>
+      </div>
+    </div>
+    <p class="hint" id="keyHint">Pitch drops with speed, like a slowed turntable. Net key: <b id="netKey">0.0</b> st</p>
+  </section>
+
+  <section class="sect" aria-label="Chop">
+    <div class="sect-head">
+      <h2>Chop</h2>
+      <span class="hint">Tap the pad below. Hold to keep repeating.</span>
+    </div>
+    <div>
+      <span class="label">Chop repeats the last</span>
+      <div class="seg" role="radiogroup" aria-label="Chop length" id="chopLen" style="margin-top: 8px;">
+        <button class="btn" type="button" data-steps="1" aria-pressed="false">½ beat</button>
+        <button class="btn" type="button" data-steps="2" aria-pressed="false">1 beat</button>
+        <button class="btn" type="button" data-steps="4" aria-pressed="false">2 beats</button>
+        <button class="btn" type="button" data-steps="8" aria-pressed="true">1 bar</button>
+        <button class="btn" type="button" data-steps="16" aria-pressed="false">2 bars</button>
+      </div>
+    </div>
+    <div class="sect-head">
+      <span class="label">Autochop</span>
+      <button class="btn small" type="button" id="autoBtn" aria-pressed="false">Off</button>
+    </div>
+    <div class="ctl">
+      <div class="ctl-head">
+        <label class="label" for="intensity">Intensity</label>
+        <span class="readout" id="intRead">50</span>
+      </div>
+      <div class="fader">
+        <div class="rail"></div>
+        <input id="intensity" type="range" min="0" max="100" step="1" value="50">
+      </div>
+      <div class="scale" aria-hidden="true">
+        <span style="left: 16px; transform: none;">Subtle</span>
+        <span style="right: 16px; left: auto; transform: none;">Heavy</span>
+      </div>
+    </div>
+    <div>
+      <span class="label">Chop style</span>
+      <div class="seg" role="radiogroup" aria-label="Chop style" id="chopStyle" style="margin-top: 8px;">
+        <button class="btn" type="button" data-style="screw" aria-pressed="true">Screw · phrases</button>
+        <button class="btn" type="button" data-style="watts" aria-pressed="false">Watts · vocals</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="sect" aria-label="Export">
+    <div class="sect-head">
+      <h2>Export</h2>
+      <div class="seg" role="radiogroup" aria-label="File format" id="fmt" style="width: 150px;">
+        <button class="btn small" type="button" data-fmt="mp3" aria-pressed="true">MP3</button>
+        <button class="btn small" type="button" data-fmt="wav" aria-pressed="false">WAV</button>
+      </div>
+    </div>
+    <div class="exp-row">
+      <button class="btn" type="button" id="renderBtn">Render track</button>
+      <button class="btn" type="button" id="recBtn"><span class="rec-dot"></span> Record</button>
+    </div>
+    <p class="hint">Render runs the whole track with your speed, pitch and autochop settings, faster than real time. Record captures exactly what you play, manual chops included.</p>
+    <div class="progress" id="prog" hidden><i id="progBar"></i></div>
+    <div class="result" id="result" hidden>
+      <span class="readout" id="resultText"></span>
+      <button class="btn" type="button" id="saveBtn">Save</button>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="badges" aria-hidden="true">
+      <span class="badge88 lean">SLOWED &amp;<br>THROWED</span>
+      <span class="badge88 alt">screwed up</span>
+      <span class="badge88">BEST HEARD<br>AT 70%</span>
+    </div>
+    <p class="keys">Keys: <kbd>Space</kbd> play · <kbd>C</kbd> chop (hold) · <kbd>L</kbd> loop · <kbd>S</kbd> screw it · <kbd>←</kbd> <kbd>→</kbd> jump a bar</p>
+    <p>Presets are a tribute to DJ Screw and Michael “5000” Watts. Chop Shop isn't affiliated with either.</p>
+    <p>Pitch engine: Signalsmith Stretch (MIT). MP3 encoder: LAME (LGPL) via wasm-media-encoders, with lamejs as a fallback. Everything runs on your device; nothing is uploaded.</p>
+  </footer>
+</div>
+
+<nav class="dock" aria-label="Transport">
+  <div class="dock-in">
+    <button class="btn" type="button" id="playBtn" aria-label="Play"><span class="play-ico" id="playIco"></span><span id="playTxt">Play</span></button>
+    <button class="btn chop-pad" type="button" id="chopBtn">CHOP<small id="chopSub">repeats last bar</small></button>
+    <button class="btn" type="button" id="loopBtn" aria-pressed="false">Loop</button>
+  </div>
+</nav>
+
+<div class="drop" id="drop" hidden>Drop the track</div>
+
+<script src="vendor/SignalsmithStretch.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/signalsmith-stretch@1.3.2/SignalsmithStretch.js';document.head.appendChild(s);"></script>
+<script src="app.js"></script>
+</body>
+</html>

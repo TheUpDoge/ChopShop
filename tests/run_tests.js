@@ -153,7 +153,7 @@ window.T = {
     cs.applyPreset('screw'); cs.S.seed = 7;
     const { r, ms } = await T.render({ speed: 0.7, autochop: true, intensity: 0.55, style: 'screw', seed: 7 });
     const t1 = performance.now(); const mp3 = await cs.encodeMp3(r.chs, r.sr); const mp3ms = performance.now() - t1;
-    const wav = cs.encodeWav(r.chs, r.sr);
+    const wav = await cs.encodeWav(r.chs, r.sr);
     const zip = await cs.makeZip('test - Chopped and Screwed.mp3', mp3);
     const u = async (b) => T.b64(new Uint8Array(await b.arrayBuffer()));
     return { renderMs: ms, mp3ms, seconds: r.chs[0].length / r.sr, mp3: await u(mp3), wav: await u(wav), zip: await u(zip) };

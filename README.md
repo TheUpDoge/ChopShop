@@ -5,6 +5,10 @@ the beat, and export the tape. Chopped up, not slopped up.
 
 Everything runs on your device. No server, no uploads, no account.
 
+**New in v2:** a Songs library that remembers your tracks and how you left them, an
+audio-reactive visualizer, and Live mode for DJs and producers (pads, a two-copy crossfader,
+EQ, filter, echo, reverb and gray-tape effects). See [CHANGELOG.md](CHANGELOG.md).
+
 ## Run it
 
 Pick one:
@@ -43,6 +47,77 @@ needs AudioWorklet; without it, speed and chops still work.
 When a track loads, Chop Shop finds the tempo, the beat grid and the bar lines. The BPM box
 (top right) shows the tempo after your speed setting.
 
+## Songs
+
+The Songs list keeps your tracks on this device so they are there every time you open the app.
+
+- **Save to Songs** appears under the list after you load a file or a link. One tap stores the
+  audio in the browser (IndexedDB), so it plays offline and survives reloads.
+- **Tap a song** to load it. Saved songs open fast because the beat analysis is stored too.
+- **⋯** on a song: **Rename** (type, Enter) or **Delete** (asks once, inline).
+- **Each song remembers its settings**: speed, pitch, octave, key lock, chop length, autochop
+  and style, grid fixes (½×, 2×, Shift) and Live-mode hot cues. Change anything and it is saved
+  for that song automatically.
+- **Play next when a song ends**: turn it on and the next song in the list loads and plays.
+- Chop Shop reopens on the last song you played.
+- Built in: the demo beat. No copyrighted audio ships with the app; songs you add are your own
+  files and stay on your device. Clearing the browser's site data clears the library.
+
+## Visuals
+
+- The deck screen has an audio-reactive visualizer: **Waterfall** (default, a purple spectrum
+  that flows down the screen), **Bars**, or **Ring** (a pulse ring that also counts bar and beat).
+- The page background drifts slowly in purple and breathes on each beat.
+- **Motion on / off** turns both off. Animations start off if your device asks for reduced
+  motion.
+- Animations are visual only: they never change the sound or the export. They are capped at
+  30 frames a second and a modest canvas size, back off further if a frame takes too long, and
+  stop drawing when the tab is hidden. The visualizer rests while playback is paused; the
+  background keeps a slow 8 fps drift.
+
+## Live mode (DJ / producer)
+
+Switch **Easy | Live** at the top. Live adds a panel with three tabs (on a wide screen all three
+sit in a second column):
+
+**Pads**
+
+| Pad | What it does |
+|---|---|
+| **CUE 1–4** | Tap an empty cue to set it on the nearest beat. Tap a set cue to jump there on the next beat (or start playing from it). Hold about half a second to clear. |
+| **ROLL 1 · ½ · ¼ · ⅛** | Hold to stutter-loop that many beats, starting on the next slice of the grid. Let go and the song picks up exactly where it would have been, as if it had kept playing underneath (slip). |
+| **BRAKE / START** | Playing: a turntable brake, slowing to a stop over a beat. Stopped: a tape start that spins up to speed. |
+| **SPIN** | Backspin, then stop. The playhead lands on a beat, ready to drop back in. |
+| **REVERSE** | Hold to play backwards. Slip, like the rolls. |
+| **CUT B** | Hold to cut to copy B (see the crossfader). |
+
+**Mixer**
+
+| Control | What it does |
+|---|---|
+| **Crossfader A ↔ B** | Two copies of the same record, with B running behind A, like DJ Screw's second turntable. Slide to B to cut back; the middle plays both for the doubled sound. |
+| **B runs behind by** | ½ beat, 1 beat, 2 beats or a bar. |
+| **Fader curve** | *Smooth* (constant power) or *Cut* (both full until the very edge, for quick cuts). |
+| **EQ Low / Mid / High** | −∞ to +6 dB. All the way left kills the band. **Flat** resets. |
+| **Filter sweep + Resonance** | One-knob DJ filter: left is low-pass, right is high-pass, centre is off. |
+
+**FX**
+
+| Effect | Controls |
+|---|---|
+| **Echo** | Beat-synced time (¼, ⅜, ½, 1 beat), Repeats, Echo level. Turning it off lets the repeats ring out. |
+| **Reverb** | Room size (0.5–6 s), Reverb level. |
+| **Gray tape** | Wobble (wow and flutter), Warmth (saturation, darker top), Hiss. The dubbed-cassette feel. |
+
+Double-click any slider to reset it. **All effects off** clears the FX tab. Switching back to
+Easy bypasses the whole Live chain; your Live settings come back when you return.
+
+Live keyboard: `1`–`4` cues (`Shift` clears) · `Q` `W` `E` `R` rolls · `V` reverse · `X` cut to B ·
+`B` brake / tape start · `N` spinback.
+
+**Export in Live mode:** Render applies the mixer and effects (and lets echo and reverb tails ring
+out). Record captures everything you do live, pads included.
+
 ## Controls
 
 | Control | What it does |
@@ -61,8 +136,8 @@ When a track loads, Chop Shop finds the tempo, the beat grid and the bar lines. 
 | **Loop** + **Loop 1·2·4·8 bars** | Loops from the start of the current bar for that many bars. Seeking outside the loop turns it off. |
 | **Waveforms** | The big one scrolls with the playhead and shows beats and numbered bars. The thin strip is the whole track: tap or drag it to seek. |
 | **Grid ½× / 2× / Shift** | Fix the beat grid if the tempo comes out half or double, or if the bar line is on the wrong beat. |
-| **Export: Render track** | Renders the whole track with your speed, pitch, key and autochop settings, faster than real time. |
-| **Export: Record** | Records exactly what you play, manual chops included. Hit Record, perform, hit Stop. |
+| **Export: Render track** | Renders the whole track with your speed, pitch, key and autochop settings (plus the Live mixer and effects when Live is on), faster than real time. |
+| **Export: Record** | Records exactly what you play, manual chops and pads included. Hit Record, perform, hit Stop. |
 | **MP3 / WAV** | MP3 is 320 kbps. WAV is 16-bit with dither. Press **Save** when the file is ready. |
 
 Keyboard: `Space` play/pause · `C` chop (hold to repeat) · `L` loop · `S` screw it · `←` `→` jump a bar.
@@ -99,9 +174,24 @@ hats, a syncopated kick, a formant-synth vocal and loud mastering) and against p
   no clicks
 - a 79 s track renders at 70% in about 0.4 s; MP3 encoding runs about 47× real time
 
-Not yet done: the first real-track test from the work order, Mitchel's Suno song
-"End of the Day" (V2). Load it and judge it by ear. The tests above are objective checks, not
-Houston ears.
+v2 additions, measured the same way:
+
+- Live chain at rest is sample-exact (Easy mode sounds exactly like v1)
+- EQ kill −48 dB on its band (others move 0.04 dB); filter sweeps −57 dB / −52 dB
+- echo lands on the beat division to 0.1 ms; two-copy crossfader lag exact to 0.2 ms
+- gray tape wobble ±1.2%; reverb and hiss present; render keeps the echo tail
+- rolls and reverse drop back to the exact slip position (0.0 ms); brake ends where a linear
+  slow-down puts it; tape start reaches speed (1.000×); spinback lands on a beat
+- glitch hunt with roll, cue jump, filter, echo, EQ and a chop on a pure sine: roughness median
+  1.05×, worst 1.25× (a click reads over 20×)
+- Songs: save, reload with settings, grid fix and cues restored, cached open of a 79 s song in
+  about 240 ms, rename, delete, queue
+- phone emulation (Pixel 7) with the CPU slowed 4×, visualizer on: about 29 fps, no late beats,
+  no long main-thread tasks, no audio dropouts, chopped library track exported
+
+Still not done: the real-track and real-phone tests from the work orders, Mitchel's Suno song
+"End of the Day" (V2) on an actual phone. Load it and judge it by ear. The tests above are
+objective checks, not Houston ears.
 
 ## Tests
 
@@ -109,7 +199,8 @@ Houston ears.
 pip install numpy                 # test song generator
 python3 tests/make_test_song.py   # writes tests/assets/ (needs ffmpeg)
 python3 -m http.server 8765       # from the folder that contains chop-shop/
-node chop-shop/tests/run_tests.js http://localhost:8765/chop-shop/
+node chop-shop/tests/run_tests.js http://localhost:8765/chop-shop/      # v1: engine, beats, pitch, splices, export
+node chop-shop/tests/run_v2_tests.js http://localhost:8765/chop-shop/   # v2: Live FX + pads, Songs, phone + visuals
 ```
 
 Needs Node with Playwright and Chromium. Other scripts in `tests/`: `analyze_node.js` (beat
@@ -120,7 +211,10 @@ tracker on a WAV, no browser), `file_protocol.js`, `url_loading.js`, `bench_shif
 
 ```
 index.html      page and styles
-app.js          audio engine, beat tracking, chops, UI, export
+app.js          audio engine, beat tracking, chops, performance moves, UI, export
+live.js         Live mode: pads, two-copy crossfader, EQ, filter, echo, reverb, gray tape
+library.js      Songs library (IndexedDB), per-song settings, queue
+viz.js          visualizer and animated background
 vendor/         Signalsmith Stretch, WASM LAME encoder, lamejs fallback (see vendor/README.md)
 tests/          test song generator and browser test suite
 ```
@@ -131,6 +225,7 @@ tests/          test song generator and browser test suite
   playback (iOS 17+), but this hasn't been checked on a real iPhone yet.
 - Very long files use a lot of memory: a 10-minute track is held in memory as raw audio.
 - Record skips the time while playback is paused.
+- In the hosted copy, Songs are stored in that browser only, like any website's saved data.
 
 ## Credits
 
@@ -138,5 +233,3 @@ Presets are a tribute to DJ Screw and Michael "5000" Watts. Chop Shop isn't affi
 either. Pitch engine: Signalsmith Stretch (MIT). MP3: LAME (LGPL) via wasm-media-encoders
 (MIT) and lamejs (LGPL). Fonts: Bungee, VT323, Permanent Marker, Barlow Condensed (Google
 Fonts, OFL).
-
-Working title "Chop Shop" until Mitchel picks a name.

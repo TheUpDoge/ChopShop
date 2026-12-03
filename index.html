@@ -15,6 +15,7 @@
    Look: Houston gray-tape era. Lean purple on aubergine, beveled 90s buttons, VFD counters. */
 :root {
   color-scheme: dark;
+  --pad-alt: #2f1650;     /* roll pads */
   --bg: #140a1f;          /* aubergine night */
   --panel: #1e1030;       /* deck body */
   --panel-2: #2a1744;     /* raised control */
@@ -62,14 +63,20 @@ button { cursor: pointer; }
 [hidden] { display: none !important; }
 
 .wrap {
+  position: relative;
+  z-index: 1;
   max-width: 620px;
   margin: 0 auto;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 18px calc(var(--dock-h) + 40px + env(safe-area-inset-bottom, 0px));
-  display: grid;
-  gap: 22px;
 }
+.main-col, .side-col { display: grid; gap: 22px; min-width: 0; align-content: start; }
+/* Wide screens: Songs and the Live panel move into a second column. */
+body.wide .wrap { max-width: 1140px; display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 28px; align-items: start; }
+body.wide .side-col { position: sticky; top: 16px; max-height: calc(100vh - var(--dock-h) - 48px); overflow-y: auto; padding-right: 4px; }
+body.wide .dock-in { max-width: 1108px; }
+#bgCanvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 
 /* ---------- header */
 .top { display: flex; align-items: end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -205,6 +212,86 @@ kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well);
 /* ---------- drop overlay */
 .drop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgb(20 10 31 / 0.88); border: 4px dashed var(--lean-hi); font: 400 clamp(28px, 8vw, 48px)/1.1 var(--f-display); color: var(--lean-hi); text-align: center; padding: 24px; pointer-events: none; }
 
+/* ---------- header extras */
+.top-right { display: grid; gap: 8px; justify-items: end; }
+.mode-seg { width: 150px; }
+@media (max-width: 560px) {
+  .top-right { width: 100%; grid-auto-flow: column; justify-content: space-between; align-items: center; }
+}
+
+/* ---------- songs */
+.songs { padding: 12px; display: grid; gap: 10px; }
+.song-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 268px; overflow-y: auto; }
+.song { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.song-main { flex: 1 1 auto; min-width: 0; display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 8px 12px; background: var(--well); border: 2px solid var(--line); color: var(--fg); font: 600 16px/1.2 var(--f-label); text-align: left; }
+.song.current .song-main { border-color: var(--lean-hi); box-shadow: inset 0 0 14px var(--glow); }
+.song-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-len { flex: 0 0 auto; font: 400 20px/1 var(--f-vfd); color: var(--vfd); }
+.song-ico { flex: 0 0 auto; width: 10px; height: 10px; border: 2px solid var(--dim); }
+.song.current .song-ico { border: 0; width: 0; height: 0; border-left: 10px solid var(--lean-hi); border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+.song.playing .song-ico { width: 12px; height: 12px; border: 0; background: linear-gradient(90deg, var(--lean-hi) 0 3px, transparent 3px 4.5px, var(--lean-hi) 4.5px 7.5px, transparent 7.5px 9px, var(--lean-hi) 9px 12px); animation: eq 0.9s steps(3) infinite; }
+@keyframes eq { 33% { clip-path: inset(30% 0 0 0); } 66% { clip-path: inset(60% 0 0 0); } }
+.song.confirm .song-q { flex: 1 1 auto; min-width: 0; color: var(--fg); overflow-wrap: anywhere; }
+.song-input { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 6px 10px; background: var(--well); border: 2px solid var(--lean-hi); font: 400 20px/1 var(--f-vfd); color: var(--vfd); }
+.btn.danger { background: var(--rec); color: var(--tape-ink); }
+.songs-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.queue { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+/* ---------- visualizer */
+#vizCanvas { display: block; width: 100%; height: 132px; border-bottom: 1px solid var(--line); }
+.viz-tools { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "label motion" "seg seg"; align-items: center; gap: 8px; width: 100%; }
+.viz-label { grid-area: label; }
+.viz-tools .seg { grid-area: seg; }
+#animBtn { grid-area: motion; }
+@media (min-width: 480px) {
+  .viz-tools { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "label seg motion"; }
+  .viz-tools .seg { max-width: 330px; }
+}
+.songs h2 { margin: 0; font: 400 18px/1 var(--f-display); color: var(--lean-hi); letter-spacing: 0.02em; }
+
+/* ---------- live panel */
+.live { padding: 12px; display: grid; gap: 12px; }
+.live-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.live-head h2 { margin: 0; font: 400 18px/1 var(--f-display); color: var(--lean-hi); }
+.tabs { display: flex; }
+.tabs [role="tab"] + [role="tab"] { border-left-width: 0; }
+.tabs [role="tab"][aria-selected="true"] { background: var(--lean-deep); border-color: var(--bevel-lo) var(--lean-hi) var(--lean-hi) var(--bevel-lo); }
+.tabpanel { display: none; gap: 14px; }
+.tabpanel.is-active { display: grid; }
+.tp-title { display: none; margin: 0; font: 400 15px/1 var(--f-display); color: var(--lean-hi); }
+body.wide .tabs { display: none; }
+body.wide .tabpanel { display: grid; }
+body.wide .tp-title { display: block; }
+body.wide .tabpanel + .tabpanel { padding-top: 14px; border-top: 2px solid var(--line); }
+.pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pad { min-height: 70px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 6px 4px; background: var(--panel-2); border: 2px solid; border-color: var(--bevel-hi) var(--bevel-lo) var(--bevel-lo) var(--bevel-hi); color: var(--fg); font: 400 14px/1 var(--f-display); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pad b { font-weight: 400; }
+.pad small { font: 600 11px/1 var(--f-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.pad.roll { background: var(--pad-alt); }
+.pad.fxp { background: var(--panel); }
+.pad.cue.set { background: var(--lean-deep); border-color: var(--lean-hi) var(--bevel-lo) var(--bevel-lo) var(--lean-hi); }
+.pad.cue.set small { color: var(--vfd); font: 400 16px/1 var(--f-vfd); letter-spacing: 0; }
+.pad.on { background: var(--lean); border-color: var(--bevel-lo) var(--lean-hi) var(--lean-hi) var(--bevel-lo); box-shadow: 0 0 18px var(--glow); }
+.pad.on small { color: var(--fg); }
+.pad.flash { background: var(--rec); }
+.fx-block { display: grid; gap: 10px; padding-top: 12px; border-top: 2px dashed var(--line); }
+.fx-block.first { padding-top: 0; border-top: 0; }
+.fx-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fx-head h3 { margin: 0; font: 400 15px/1 var(--f-display); color: var(--lean-hi); }
+.ctl.sm { gap: 4px; }
+.readout.sm { font-size: 20px; }
+.fader.sm { height: 44px; }
+.fader.sm input[type="range"] { height: 44px; }
+.fader.sm input[type="range"]::-webkit-slider-runnable-track { height: 44px; }
+.fader.sm input[type="range"]::-moz-range-track { height: 44px; }
+.fader.sm input[type="range"]::-webkit-slider-thumb { width: 26px; height: 40px; margin-top: 2px; }
+.fader.sm input[type="range"]::-moz-range-thumb { width: 22px; height: 36px; }
+.fader.sm .rail { height: 10px; }
+.fader.sm .center { top: 8px; bottom: 8px; }
+
+@media (min-width: 700px) {
+  #vizCanvas { height: 160px; }
+}
 @media (max-width: 420px) {
   .row2 { grid-template-columns: 1fr; }
   .presets .btn { font-size: 12px; }
@@ -212,19 +299,28 @@ kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well);
 }
 @media (prefers-reduced-motion: reduce) {
   .flash { transition: none; }
+  .song.playing .song-ico { animation: none; }
   .btn.recording .rec-dot { animation: none; }
 }
 </style>
 </head>
 <body>
+<canvas id="bgCanvas" aria-hidden="true"></canvas>
 <div class="wrap">
+<div class="main-col">
 
   <header class="top">
     <div>
       <h1 class="mark">CHOP <span>SHOP</span></h1>
       <p class="tag">Chopped up, not slopped up</p>
     </div>
-    <div class="bpm-chip" id="bpmChip" title="Detected tempo, after speed"><span id="bpmVal">--</span> <small>BPM</small></div>
+    <div class="top-right">
+      <div class="bpm-chip" id="bpmChip" title="Detected tempo, after speed"><span id="bpmVal">--</span> <small>BPM</small></div>
+      <div class="seg mode-seg" role="radiogroup" aria-label="Mode" id="modeSeg">
+        <button class="btn small" type="button" data-mode="easy" aria-pressed="true">Easy</button>
+        <button class="btn small" type="button" data-mode="live" aria-pressed="false">Live</button>
+      </div>
+    </div>
   </header>
 
   <section class="loader" aria-label="Load a track">
@@ -239,6 +335,19 @@ kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well);
     <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.mp4,.m4a,.m4v,.mov,.wav,.ogg,.oga,.opus,.flac,.aac,.webm" hidden>
   </section>
 
+  <section class="songs bevel" id="songsPanel" aria-label="Songs">
+    <div class="sect-head">
+      <h2>Songs</h2>
+      <span class="hint" id="songsMeta"></span>
+    </div>
+    <ul class="song-list" id="songList"></ul>
+    <div class="songs-foot">
+      <button class="btn small" type="button" id="saveSongBtn" hidden>Save to Songs</button>
+      <div class="queue"><span class="label">Play next when a song ends</span><button class="btn small" type="button" id="queueBtn" aria-pressed="false">Off</button></div>
+    </div>
+  </section>
+  <div id="songsPanelSlot" hidden></div>
+
   <section class="deck bevel" aria-label="Deck">
     <div class="tape-label">
       <span class="side">A</span>
@@ -246,6 +355,7 @@ kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well);
       <span class="readout" id="timeRead" style="color: var(--tape-ink); text-shadow: none;">0:00</span>
     </div>
     <div class="screen">
+      <canvas id="vizCanvas" aria-label="Visualizer: the music's spectrum, moving with the beat"></canvas>
       <canvas id="deckCanvas" aria-label="Zoomed waveform around the playhead, with the beat grid"></canvas>
       <canvas id="overCanvas" aria-label="Whole track. Tap or drag to seek."></canvas>
       <div class="flash" id="flash"></div>
@@ -267,8 +377,158 @@ kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well);
         <button class="btn small" type="button" id="dblBtn" title="Double the tempo grid">2×</button>
         <button class="btn small" type="button" id="shiftBtn" title="Move the bar line one beat later">Shift</button>
       </div>
+      <div class="viz-tools">
+        <span class="label viz-label">Visuals</span>
+        <div class="seg" role="radiogroup" aria-label="Visualizer style" id="vizStyle">
+          <button class="btn small" type="button" data-viz="waterfall" aria-pressed="true">Waterfall</button>
+          <button class="btn small" type="button" data-viz="bars" aria-pressed="false">Bars</button>
+          <button class="btn small" type="button" data-viz="ring" aria-pressed="false">Ring</button>
+        </div>
+        <button class="btn small" type="button" id="animBtn" aria-pressed="true" title="Turn the visualizer and background animation on or off">Motion on</button>
+      </div>
     </div>
   </section>
+
+  <section class="live bevel" id="livePanel" aria-label="Live mode" hidden>
+    <div class="live-head">
+      <h2>Live</h2>
+      <div class="tabs" role="tablist" id="liveTabs" aria-label="Live controls">
+        <button class="btn small" type="button" role="tab" id="tabPads" aria-controls="panelPads" aria-selected="true">Pads</button>
+        <button class="btn small" type="button" role="tab" id="tabMixer" aria-controls="panelMixer" aria-selected="false" tabindex="-1">Mixer</button>
+        <button class="btn small" type="button" role="tab" id="tabFx" aria-controls="panelFx" aria-selected="false" tabindex="-1">FX</button>
+      </div>
+    </div>
+
+    <div class="tabpanel is-active" id="panelPads" role="tabpanel" aria-labelledby="tabPads">
+      <h3 class="tp-title">Pads</h3>
+      <div class="pads">
+      <button class="pad cue" type="button" data-act="cue" data-n="0"><b>CUE 1</b><small>tap to set</small></button>
+      <button class="pad cue" type="button" data-act="cue" data-n="1"><b>CUE 2</b><small>tap to set</small></button>
+      <button class="pad cue" type="button" data-act="cue" data-n="2"><b>CUE 3</b><small>tap to set</small></button>
+      <button class="pad cue" type="button" data-act="cue" data-n="3"><b>CUE 4</b><small>tap to set</small></button>
+      <button class="pad roll" type="button" data-act="roll" data-frac="1"><b>ROLL 1</b><small>hold</small></button>
+      <button class="pad roll" type="button" data-act="roll" data-frac="0.5"><b>ROLL ½</b><small>hold</small></button>
+      <button class="pad roll" type="button" data-act="roll" data-frac="0.25"><b>ROLL ¼</b><small>hold</small></button>
+      <button class="pad roll" type="button" data-act="roll" data-frac="0.125"><b>ROLL ⅛</b><small>hold</small></button>
+      <button class="pad fxp" type="button" data-act="brake"><b>BRAKE</b><small>tape stop</small></button>
+      <button class="pad fxp" type="button" data-act="spinback"><b>SPIN</b><small>backspin</small></button>
+      <button class="pad fxp" type="button" data-act="reverse"><b>REVERSE</b><small>hold</small></button>
+      <button class="pad fxp" type="button" data-act="cutb"><b>CUT B</b><small>hold</small></button>
+      </div>
+      <p class="hint">Cues: tap to set on the nearest beat, tap again to jump there on the next beat, hold to clear. Rolls and Reverse play while held. The song keeps running underneath and picks up where it would have been.</p>
+    </div>
+
+    <div class="tabpanel" id="panelMixer" role="tabpanel" aria-labelledby="tabMixer">
+      <h3 class="tp-title">Mixer</h3>
+      <div class="fx-block first">
+        <div class="fx-head"><h3>Two-copy chop</h3></div>
+        <p class="hint">Copy B is the same record running behind A, like DJ Screw's second turntable. Slide to B to cut back a beat. The middle plays both.</p>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-xfade">Crossfader</label><span class="readout sm" id="lv-xfade-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-xfade" type="range" min="0" max="100" step="1" value="0"></div>
+      <div class="scale" aria-hidden="true"><span style="left: 14px; transform: none;">A</span><span style="right: 14px; left: auto; transform: none;">B</span></div>
+    </div>
+        <div class="row2">
+          <div>
+            <span class="label">B runs behind by</span>
+            <div class="seg" role="radiogroup" aria-label="How far copy B runs behind" id="lv-lag">
+              <button class="btn small" type="button" data-lag="0.5" aria-pressed="false">½</button>
+              <button class="btn small" type="button" data-lag="1" aria-pressed="true">1</button>
+              <button class="btn small" type="button" data-lag="2" aria-pressed="false">2</button>
+              <button class="btn small" type="button" data-lag="4" aria-pressed="false">Bar</button>
+            </div>
+          </div>
+          <div>
+            <span class="label">Fader curve</span>
+            <div class="seg" role="radiogroup" aria-label="Crossfader curve" id="lv-curve">
+              <button class="btn small" type="button" data-curve="smooth" aria-pressed="true">Smooth</button>
+              <button class="btn small" type="button" data-curve="cut" aria-pressed="false">Cut</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="fx-block">
+        <div class="fx-head"><h3>EQ</h3><button class="btn small" type="button" id="lv-mixReset">Flat</button></div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-eqLow">Low</label><span class="readout sm" id="lv-eqLow-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><div class="center"></div><input id="lv-eqLow" type="range" min="-100" max="100" step="1" value="0"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-eqMid">Mid</label><span class="readout sm" id="lv-eqMid-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><div class="center"></div><input id="lv-eqMid" type="range" min="-100" max="100" step="1" value="0"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-eqHigh">High</label><span class="readout sm" id="lv-eqHigh-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><div class="center"></div><input id="lv-eqHigh" type="range" min="-100" max="100" step="1" value="0"></div>
+    </div>
+      </div>
+      <div class="fx-block">
+        <div class="fx-head"><h3>Filter</h3></div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-filter">Sweep</label><span class="readout sm" id="lv-filter-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><div class="center"></div><input id="lv-filter" type="range" min="-100" max="100" step="1" value="0"></div>
+      <div class="scale" aria-hidden="true"><span style="left: 14px; transform: none;">Low-pass</span><span style="right: 14px; left: auto; transform: none;">High-pass</span></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-res">Resonance</label><span class="readout sm" id="lv-res-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-res" type="range" min="0" max="100" step="1" value="30"></div>
+    </div>
+      </div>
+    </div>
+
+    <div class="tabpanel" id="panelFx" role="tabpanel" aria-labelledby="tabFx">
+      <h3 class="tp-title">FX</h3>
+      <div class="fx-block first">
+        <div class="fx-head"><h3>Echo</h3><button class="btn small" type="button" id="lv-echoOn" aria-pressed="false">Off</button></div>
+        <div>
+          <span class="label">Echo time (beats)</span>
+          <div class="seg" role="radiogroup" aria-label="Echo time in beats" id="lv-echoTime">
+            <button class="btn small" type="button" data-time="0.25" aria-pressed="false">¼</button>
+            <button class="btn small" type="button" data-time="0.375" aria-pressed="false">⅜</button>
+            <button class="btn small" type="button" data-time="0.5" aria-pressed="true">½</button>
+            <button class="btn small" type="button" data-time="1" aria-pressed="false">1</button>
+          </div>
+        </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-echoFb">Repeats</label><span class="readout sm" id="lv-echoFb-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-echoFb" type="range" min="0" max="100" step="1" value="45"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-echoMix">Echo level</label><span class="readout sm" id="lv-echoMix-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-echoMix" type="range" min="0" max="100" step="1" value="45"></div>
+    </div>
+      </div>
+      <div class="fx-block">
+        <div class="fx-head"><h3>Reverb</h3><button class="btn small" type="button" id="lv-revOn" aria-pressed="false">Off</button></div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-revSize">Room size</label><span class="readout sm" id="lv-revSize-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-revSize" type="range" min="5" max="60" step="1" value="25"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-revMix">Reverb level</label><span class="readout sm" id="lv-revMix-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-revMix" type="range" min="0" max="100" step="1" value="35"></div>
+    </div>
+      </div>
+      <div class="fx-block">
+        <div class="fx-head"><h3>Gray tape</h3><button class="btn small" type="button" id="lv-tapeOn" aria-pressed="false">Off</button></div>
+        <p class="hint">Dubbed-cassette feel: pitch wobble, warm saturation, a little hiss.</p>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-wow">Wobble</label><span class="readout sm" id="lv-wow-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-wow" type="range" min="0" max="100" step="1" value="50"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-warmth">Warmth</label><span class="readout sm" id="lv-warmth-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-warmth" type="range" min="0" max="100" step="1" value="40"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-hiss">Hiss</label><span class="readout sm" id="lv-hiss-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-hiss" type="range" min="0" max="100" step="1" value="20"></div>
+    </div>
+      </div>
+      <button class="btn" type="button" id="lv-fxReset">All effects off</button>
+    </div>
+  </section>
+  <div id="livePanelSlot" hidden></div>
 
   <section class="ctl" aria-label="Screw it">
     <button class="btn screw-it" id="screwBtn" type="button">Screw it</button>
@@ -383,7 +643,7 @@ kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well);
       <button class="btn" type="button" id="renderBtn">Render track</button>
       <button class="btn" type="button" id="recBtn"><span class="rec-dot"></span> Record</button>
     </div>
-    <p class="hint">Render runs the whole track with your speed, pitch and autochop settings, faster than real time. Record captures exactly what you play, manual chops included.</p>
+    <p class="hint">Render runs the whole track with your speed, pitch and autochop settings (plus the Live mixer and effects when Live is on), faster than real time. Record captures exactly what you play, pads and chops included.</p>
     <div class="progress" id="prog" hidden><i id="progBar"></i></div>
     <div class="result" id="result" hidden>
       <span class="readout" id="resultText"></span>
@@ -398,9 +658,12 @@ kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well);
       <span class="badge88">BEST HEARD<br>AT 70%</span>
     </div>
     <p class="keys">Keys: <kbd>Space</kbd> play · <kbd>C</kbd> chop (hold) · <kbd>L</kbd> loop · <kbd>S</kbd> screw it · <kbd>←</kbd> <kbd>→</kbd> jump a bar</p>
+    <p class="keys">Live mode: <kbd>1</kbd>–<kbd>4</kbd> cues (<kbd>Shift</kbd> clears) · <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> rolls · <kbd>V</kbd> reverse · <kbd>X</kbd> cut to B · <kbd>B</kbd> brake · <kbd>N</kbd> spinback</p>
     <p>Presets are a tribute to DJ Screw and Michael “5000” Watts. Chop Shop isn't affiliated with either.</p>
     <p>Pitch engine: Signalsmith Stretch (MIT). MP3 encoder: LAME (LGPL) via wasm-media-encoders, with lamejs as a fallback. Everything runs on your device; nothing is uploaded.</p>
   </footer>
+</div>
+<aside class="side-col" id="sideCol" hidden></aside>
 </div>
 
 <nav class="dock" aria-label="Transport">
@@ -415,5 +678,8 @@ kbd { font: 400 17px/1 var(--f-vfd); color: var(--vfd); background: var(--well);
 
 <script src="vendor/SignalsmithStretch.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/signalsmith-stretch@1.3.2/SignalsmithStretch.js';document.head.appendChild(s);"></script>
 <script src="app.js"></script>
+<script src="live.js"></script>
+<script src="library.js"></script>
+<script src="viz.js"></script>
 </body>
 </html>

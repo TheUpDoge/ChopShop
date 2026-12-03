@@ -54,7 +54,7 @@ function loadScript(src) {
 }
 
 // ------------------------------------------------------------------ constants
-const LOOKAHEAD = 0.12;    // s of scheduling look-ahead
+let lookahead = 0.12;      // s of scheduling look-ahead; widens by itself if the page ever runs late
 const XFADE = 0.010;       // s output-time crossfade at a chop
 const PREROLL = 0.006;     // s cut point sits this far before the detected beat
 const FADE_N = 64;
@@ -102,8 +102,20 @@ const S = {
   stretch: null, stretchLat: 0, stretchReady: false, stretchFailed: false, stretchInit: null,
   fmt: 'mp3', busy: false, rec: null, result: null,
   dl: undefined, loadToken: 0,
+  songId: null, source: null, cues: [null, null, null, null], gridEdit: { scale: 1, barPhase: null },
 };
-const E = { cur: null, voices: new Set(), hist: [], events: [], st: null, wetOn: false, wetOffTimer: 0, ticker: null, late: 0, jumps: 0 };
+const E = { cur: null, voices: new Set(), hist: [], events: [], st: null, wetOn: false, wetOffTimer: 0, ticker: null, late: 0, jumps: 0,
+  braking: false, brakeTimer: 0, slip: null };
+
+// ------------------------------------------------------------------ extensions
+// Live mode, the Songs library and the visualizer plug in here (live.js, library.js, viz.js).
+const EXT = [];
+function emit(name, ...args) {
+  for (const x of EXT) {
+    if (typeof x[name] !== 'function') continue;
+    try { x[name](...args); } catch (err) { console.error('Chop Shop extension "' + name + '" failed:', err); }
+  }
+}
 
 // ------------------------------------------------------------------ audio graph
 function ensureCtx() {
@@ -132,7 +144,9 @@ function lowpassFreq(sr, speed) {
 
 function buildGraph() {
   const ctx = S.ctx, G = (S.G = {});
+  G.deck = ctx.createGain();   // the main deck; muted while a roll or reverse plays over it (slip)
   G.bus = ctx.createGain();
+  G.deck.connect(G.bus);
   [G.lp1, G.lp2] = makeLowpassPair(ctx);
   G.lp1.frequency.value = G.lp2.frequency.value = ctx.sampleRate / 2;
   G.dryDelay = ctx.createDelay(1.0);
@@ -149,6 +163,7 @@ function buildGraph() {
   G.wet.connect(G.master);
   G.master.connect(G.limiter); G.limiter.connect(G.post); G.post.connect(ctx.destination);
   G.sink.connect(ctx.destination);
+  emit('graph', ctx, G);
 }
 
 async function initStretch() {
@@ -282,6 +297,12 @@ function autoDecide(k, st) {
 // Decide what happens when playback reaches boundary k. Returns a target boundary index to
 // jump to, or null to keep playing straight through.
 function decide(k, st, live) {
+  if (live && st.cue != null && k % 2 === 0) {
+    const target = st.cue;
+    st.cue = null; st.repeat = null; st.manual = 0; st.decidedUpTo = target; st.lastChopK = target;
+    if (S.loop && (target < S.loop.startIdx || target >= S.loop.endIdx)) clearLoop();
+    return { target, kind: 'cue' };
+  }
   if (live && S.loop && k === S.loop.endIdx) return { target: S.loop.startIdx, kind: 'loop' };
   if (live && st.manual > 0) {
     const L = S.chopSteps;
@@ -358,7 +379,7 @@ function makeVoice(pos, t, rate) {
   src.playbackRate.value = rate;
   const g = ctx.createGain();
   g.gain.value = 0;
-  src.connect(g); g.connect(S.G.bus);
+  src.connect(g); g.connect(S.G.deck);
   src.start(t, clamp(pos, 0, Math.max(0, dur() - 1e-3)));
   const v = { src, g, tStart: t, t0: t, p0: pos, r: rate, nextIdx: firstBoundaryAfter(pos), dead: false, lastT: t, h: null };
   src.onended = () => { try { g.disconnect(); src.disconnect(); } catch (e) { /* already gone */ } E.voices.delete(v); };
@@ -379,7 +400,7 @@ function pushHist(entry) {
 }
 function posAt(t) {
   const h = E.hist;
-  for (let i = h.length - 1; i >= 0; i--) if (h[i].ts <= t) return h[i].p0 + (t - h[i].t0) * h[i].r;
+  for (let i = h.length - 1; i >= 0; i--) if (h[i].ts <= t) return h[i].f ? h[i].f(t) : h[i].p0 + (t - h[i].t0) * h[i].r;
   return h.length ? h[0].p0 : S.pausePos;
 }
 function audiblePos() {
@@ -413,10 +434,13 @@ async function play(fromPos) {
   startTicker();
   tick();
   updatePlayUI();
+  emit('state');
 }
 
 function pause() {
   if (!S.playing) return;
+  endSlip(true);
+  clearTimeout(E.brakeTimer); E.braking = false;
   const ctx = S.ctx, now = ctx.currentTime;
   S.pausePos = clamp(posAt(now - dryLat()), 0, dur());
   const mg = S.G.master.gain;
@@ -426,15 +450,19 @@ function pause() {
   stopTicker();
   updatePlayUI();
   requestDraw();
+  emit('state');
 }
 
 function finish() {
+  endSlip(true);
   for (const v of E.voices) killVoice(v, S.ctx.currentTime, 0.01);
   S.playing = false; E.cur = null; S.pausePos = 0;
   stopTicker();
   updatePlayUI();
   if (S.rec) stopRecord();
   requestDraw();
+  emit('state');
+  emit('ended');
 }
 
 function seek(pos) {
@@ -442,6 +470,8 @@ function seek(pos) {
   pos = clamp(pos, 0, Math.max(0, dur() - 0.02));
   if (S.loop && S.gridRaw && (pos < S.gridRaw[S.loop.startIdx] - 0.05 || pos >= S.gridRaw[S.loop.endIdx])) clearLoop();
   if (!S.playing) { S.pausePos = pos; requestDraw(); return; }
+  if (E.braking) return;
+  endSlip(true);
   const t = S.ctx.currentTime + 0.02;
   for (const v of E.voices) killVoice(v, t);
   startVoiceAt(pos, t, XFADE);
@@ -467,8 +497,8 @@ function jumpAt(tB, target, kind) {
 }
 
 function tick() {
-  if (!S.playing || !E.cur) return;
-  const now = S.ctx.currentTime, horizon = now + LOOKAHEAD, g = S.grid, D = dur();
+  if (!S.playing || !E.cur || E.braking) return;
+  const now = S.ctx.currentTime, horizon = now + lookahead, g = S.grid, D = dur();
   for (let guard = 0; guard < 64; guard++) {
     const v = E.cur, k = v.nextIdx;
     if (k >= g.length) {
@@ -478,7 +508,7 @@ function tick() {
     }
     const tB = v.t0 + (g[k] - v.p0) / v.r;
     if (tB > horizon) break;
-    if (tB < now + 0.004) { E.late++; v.nextIdx = k + 1; E.st.decidedUpTo = Math.max(E.st.decidedUpTo, k); continue; }
+    if (tB < now + 0.004) { E.late++; lookahead = Math.min(0.3, lookahead + 0.05); v.nextIdx = k + 1; E.st.decidedUpTo = Math.max(E.st.decidedUpTo, k); continue; }
     const d = decide(k, E.st, true);
     if (!d) { v.nextIdx = k + 1; continue; }
     jumpAt(tB, d.target, d.kind);
@@ -494,7 +524,8 @@ function setRate(r) {
   }
   applyShift();
   updateSpeedUI();
-  if (!S.playing || !E.cur) return;
+  emit('tempo');
+  if (!S.playing || !E.cur || E.braking) return;
   const now = S.ctx.currentTime, v = E.cur;
   if (v.tStart > now + 0.002) {
     // A jump is queued but has not started yet: start it at the new rate.
@@ -551,6 +582,190 @@ function startTicker() {
   }
 }
 function stopTicker() { if (E.ticker) { E.ticker.stop(); E.ticker = null; } }
+
+// ------------------------------------------------------------------ performance moves (Live mode)
+// Rolls and reverse are "slip" moves: the deck keeps running muted underneath, so letting go
+// drops you back exactly where the song would have been.
+function gainEnv(param, from, to, t, d) {
+  const now = S.ctx.currentTime;
+  try { param.cancelScheduledValues(Math.max(now, Math.min(t, now))); } catch (e) { /* nothing queued */ }
+  param.setValueAtTime(from, Math.max(now, t));
+  param.linearRampToValueAtTime(to, Math.max(now, t) + d);
+}
+function beatLenAt(i) {
+  const b = S.beats;
+  return i + 1 < b.length ? b[i + 1] - b[i] : 60 / (S.bpm || 90);
+}
+function makeLoopSlice(q, L) {
+  const b = S.buffer, sr = b.sampleRate, n = Math.max(32, Math.round(L * sr)), s0 = Math.round(q * sr);
+  const F = Math.min(Math.round(0.003 * sr), n >> 2);
+  if (s0 - F < 0 || s0 + n > b.length) return null;
+  const out = S.ctx.createBuffer(b.numberOfChannels, n, sr);
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const x = b.getChannelData(c), y = out.getChannelData(c);
+    y.set(x.subarray(s0, s0 + n));
+    // Blend the slice's tail into the audio just before its start, so the loop seam is seamless.
+    for (let j = 0; j < F; j++) { const a = (j + 1) / (F + 1), idx = n - F + j; y[idx] = x[s0 + idx] * (1 - a) + x[s0 - F + j] * a; }
+  }
+  return out;
+}
+function reversedSlice(endPos, W) {
+  const b = S.buffer, sr = b.sampleRate, n = Math.round(W * sr), s1 = Math.round(endPos * sr);
+  const out = S.ctx.createBuffer(b.numberOfChannels, n, sr);
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const x = b.getChannelData(c), y = out.getChannelData(c);
+    for (let j = 0; j < n; j++) y[j] = x[s1 - 1 - j];
+  }
+  return out;
+}
+function rollStart(frac) {
+  if (!S.playing || !S.beats || E.braking) return false;
+  endSlip(true);
+  const ctx = S.ctx, now = ctx.currentTime, r = S.speed, tProbe = now + 0.03;
+  const p = posAt(tProbe), i = beatIndexAtOrBefore(p), L = frac * beatLenAt(i);
+  const base = S.beats[i] - PREROLL;
+  const q0 = base + Math.max(0, Math.ceil((p - base) / L - 1e-6)) * L;
+  const Tq = tProbe + (q0 - p) / r;
+  const q = posAt(Tq);             // where the deck really is then (respects queued chops)
+  const buf = makeLoopSlice(q, L);
+  if (!buf) return false;
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.loop = true; src.loopStart = 0; src.loopEnd = buf.duration; src.playbackRate.value = r;
+  const g = ctx.createGain(); g.gain.value = 0;
+  src.connect(g); g.connect(S.G.bus);
+  src.start(Tq);
+  gainEnv(g.gain, 0, 1, Tq, 0.004);
+  gainEnv(S.G.deck.gain, 1, 0, Tq, 0.004);
+  E.slip = { kind: 'roll', src, g, Tq, period: L / r, frac };
+  E.events.push({ t: Tq, kind: 'roll' });
+  return true;
+}
+function reverseStart() {
+  if (!S.playing || E.braking) return false;
+  endSlip(true);
+  const ctx = S.ctx, t = ctx.currentTime + 0.015, p = posAt(t), W = Math.min(p, 16);
+  if (W < 0.25) return false;
+  const src = ctx.createBufferSource();
+  src.buffer = reversedSlice(p, W); src.playbackRate.value = S.speed;
+  const g = ctx.createGain(); g.gain.value = 0;
+  src.connect(g); g.connect(S.G.bus);
+  src.start(t);
+  gainEnv(g.gain, 0, 1, t, 0.006);
+  gainEnv(S.G.deck.gain, 1, 0, t, 0.006);
+  E.slip = { kind: 'reverse', src, g, Tq: t };
+  return true;
+}
+function endSlip(immediate) {
+  const s = E.slip;
+  if (!s || !S.ctx) return;
+  E.slip = null;
+  const now = S.ctx.currentTime;
+  let t = now + 0.01;
+  // A roll lets go on its next slice boundary, so the drop back in stays on the grid.
+  if (s.kind === 'roll' && !immediate) t = s.Tq + Math.max(1, Math.ceil((now + 0.015 - s.Tq) / s.period)) * s.period;
+  gainEnv(s.g.gain, 1, 0, t, 0.005);
+  gainEnv(S.G.deck.gain, 0, 1, t, 0.005);
+  try { s.src.stop(t + 0.02); } catch (e) { /* already stopped */ }
+}
+function brake(durSec) {
+  if (!S.playing || E.braking) return;
+  endSlip(true);
+  const ctx = S.ctx, now = ctx.currentTime, t = now + 0.02, r = S.speed;
+  const pos = posAt(t), d = durSec || clamp(60 / ((S.bpm || 90) * r), 0.5, 1.6);
+  for (const v of E.voices) killVoice(v, t, 0.006);
+  const v = makeVoice(pos, t, r);
+  fadeParam(v.g.gain, FADE_IN, t, 0.006);
+  v.src.playbackRate.setValueAtTime(r, t);
+  v.src.playbackRate.linearRampToValueAtTime(0.0001, t + d);
+  v.g.gain.setValueAtTime(1, t + d - 0.08);
+  v.g.gain.linearRampToValueAtTime(0, t + d);
+  try { v.src.stop(t + d + 0.02); } catch (e) { /* ok */ }
+  E.cur = v; E.braking = true;
+  const endPos = Math.min(dur(), pos + r * d / 2);
+  pushHist({ ts: t, t0: t, p0: pos, r, f: (tt) => { const dt = clamp(tt - t, 0, d); return pos + r * dt - r * dt * dt / (2 * d); } });
+  E.events.push({ t, kind: 'brake' });
+  clearTimeout(E.brakeTimer);
+  E.brakeTimer = setTimeout(() => {
+    if (!E.braking) return;
+    E.braking = false; S.playing = false; E.cur = null; S.pausePos = endPos;
+    stopTicker(); updatePlayUI(); requestDraw(); emit('state');
+  }, (t + d + dryLat() - now) * 1000 + 40);
+}
+async function spinUp(durSec) {
+  if (!S.buffer || S.playing) return;
+  const ctx = ensureCtx();
+  if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) { /* gesture */ } }
+  await Promise.race([S.stretchInit, sleep(3000)]);
+  if (S.playing) return;
+  let pos = S.pausePos;
+  if (pos >= dur() - 0.5) pos = 0;
+  const r = S.speed, d = durSec || 0.7, now = ctx.currentTime, t = now + 0.04;
+  E.hist = [];
+  const v = makeVoice(pos, t, 0.0001);
+  fadeParam(v.g.gain, FADE_IN, t, 0.01);
+  v.src.playbackRate.setValueAtTime(0.0001, t);
+  v.src.playbackRate.linearRampToValueAtTime(r, t + d);
+  const p1 = pos + r * d / 2;
+  v.t0 = t + d; v.p0 = p1; v.r = r; v.lastT = t + d; v.nextIdx = firstBoundaryAfter(p1);
+  pushHist({ ts: t, t0: t, p0: pos, r, f: (tt) => { const dt = clamp(tt - t, 0, d); return pos + r * dt * dt / (2 * d); } });
+  v.h = pushHist({ ts: t + d, t0: t + d, p0: p1, r });
+  E.cur = v; E.st = newChopState(lastBoundaryAtOrBefore(p1));
+  const mg = S.G.master.gain;
+  mg.cancelScheduledValues(now); mg.setValueAtTime(0, now); mg.setValueAtTime(1, t + dryLat());
+  S.playing = true;
+  startTicker(); tick(); updatePlayUI(); emit('state');
+}
+function spinback() {
+  if (!S.playing || E.braking) return;
+  endSlip(true);
+  const ctx = S.ctx, now = ctx.currentTime, t = now + 0.02, p = posAt(t), W = Math.min(p, 4);
+  for (const v of E.voices) killVoice(v, t, 0.008);
+  const D0 = 1.2, r0 = 2.8, r1 = 0.04, K = D0 * (r0 - r1) / Math.log(r0 / r1);
+  let travel = 0;
+  if (W > 0.1) {
+    const src = ctx.createBufferSource();
+    src.buffer = reversedSlice(p, W);
+    src.playbackRate.setValueAtTime(r0, t);
+    src.playbackRate.exponentialRampToValueAtTime(r1, t + D0);
+    const g = ctx.createGain(); g.gain.value = 0;
+    fadeParam(g.gain, FADE_IN, t, 0.004);
+    g.gain.setValueAtTime(1, t + D0 - 0.3);
+    g.gain.linearRampToValueAtTime(0, t + D0);
+    src.connect(g); g.connect(S.G.bus);
+    src.start(t); src.stop(t + D0 + 0.02);
+    travel = Math.min(W, K);
+  }
+  let back = Math.max(0, p - travel);
+  if (S.beats) back = Math.max(0, S.beats[beatIndexAtOrBefore(back)] - PREROLL);
+  E.braking = true; E.cur = null;
+  pushHist({ ts: t, t0: t, p0: p, r: 0, f: (tt) => { const dt = clamp(tt - t, 0, D0); return Math.max(0, p - Math.min(travel, D0 * r0 * (1 - Math.pow(r1 / r0, dt / D0)) / Math.log(r0 / r1))); } });
+  E.events.push({ t, kind: 'spinback' });
+  clearTimeout(E.brakeTimer);
+  E.brakeTimer = setTimeout(() => {
+    if (!E.braking) return;
+    E.braking = false; S.playing = false; S.pausePos = back;
+    stopTicker(); updatePlayUI(); requestDraw(); emit('state');
+  }, (t + D0 + dryLat() - now) * 1000 + 40);
+}
+function setCue(n) {
+  if (!S.beats) return null;
+  const pos = S.playing ? audiblePos() : S.pausePos;
+  let i = beatIndexAtOrBefore(pos);
+  if (i + 1 < S.beats.length && S.beats[i + 1] - pos < pos - S.beats[i]) i++;
+  S.cues[n] = 2 * i;
+  emit('cues');
+  return S.cues[n];
+}
+function clearCue(n) { S.cues[n] = null; emit('cues'); }
+function triggerCue(n) {
+  const idx = S.cues[n];
+  if (idx == null || !S.grid || idx >= S.grid.length) return;
+  if (!S.playing) { seek(S.grid[idx]); play(); return; }
+  if (E.braking) return;
+  endSlip(true);
+  E.st.cue = idx;
+  tick();
+}
 
 // ------------------------------------------------------------------ loop
 function setLoopAt(pos) {
@@ -942,11 +1157,14 @@ function cleanTitle(name) {
   return (name || 'Untitled').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[_]+/g, ' ').trim() || 'Untitled';
 }
 
-async function useBuffer(buf, title, isDemo) {
+async function useBuffer(buf, title, isDemo, opts) {
+  opts = opts || {};
   const token = ++S.loadToken;
   if (S.playing) pause();
   if (S.rec) await stopRecord();
   S.buffer = buf; S.title = title; S.isDemo = !!isDemo;
+  S.songId = opts.songId || null; S.source = opts.source || null;
+  S.cues = [null, null, null, null]; S.gridEdit = { scale: 1, barPhase: null };
   {
     const a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a, m = new Float32Array(a.length);
     for (let i = 0; i < a.length; i++) m[i] = 0.5 * (a[i] + b[i]);
@@ -958,8 +1176,8 @@ async function useBuffer(buf, title, isDemo) {
   $('trackTitle').textContent = title;
   setStatus('Finding the beat…');
   requestDraw();
-  const an = await analyze(buf, (p) => { if (token === S.loadToken) setStatus('Finding the beat… ' + Math.round(p * 100) + '%'); });
-  if (token !== S.loadToken) return;
+  const an = opts.analysis || await analyze(buf, (p) => { if (token === S.loadToken) setStatus('Finding the beat… ' + Math.round(p * 100) + '%'); });
+  if (token !== S.loadToken) return false;
   S.an = an; S.beats = an.beats; S.barPhase = an.barPhase;
   S.seed = (Math.random() * 1e9) | 0;
   buildGrid();
@@ -969,9 +1187,12 @@ async function useBuffer(buf, title, isDemo) {
     ? 'Built-in demo beat loaded. Hit Screw it, or open your own track.'
     : 'Loaded "' + title + '" · ' + S.bpm.toFixed(1) + ' BPM' + (an.constant ? '' : ' (live tempo)'), isDemo ? '' : 'ok');
   requestDraw();
+  emit('track', { songId: S.songId, title, isDemo: !!isDemo, analysis: an, fromCache: !!opts.analysis, source: S.source });
+  emit('tempo');
+  return true;
 }
 
-async function loadArrayBuffer(ab, title) {
+async function loadArrayBuffer(ab, title, source) {
   ensureCtx();
   setStatus('Decoding…');
   let buf;
@@ -981,14 +1202,14 @@ async function loadArrayBuffer(ab, title) {
     return;
   }
   if (!buf || buf.duration < 1) { setStatus('That file has no usable audio.', 'err'); return; }
-  await useBuffer(buf, title, false);
+  await useBuffer(buf, title, false, { source });
 }
 
 async function loadFile(file) {
   if (!file) return;
   $('iaPick').hidden = true;
   setStatus('Reading ' + file.name + '…');
-  try { await loadArrayBuffer(await file.arrayBuffer(), cleanTitle(file.name)); }
+  try { await loadArrayBuffer(await file.arrayBuffer(), cleanTitle(file.name), { blob: file, name: file.name, kind: 'file', mime: file.type || '' }); }
   catch (e) { setStatus("Couldn't read that file.", 'err'); }
 }
 
@@ -1021,7 +1242,9 @@ async function fetchMedia(href, title) {
     for (const p of parts) { u8.set(p, o); o += p.length; }
     ab = u8.buffer;
   } else ab = await res.arrayBuffer();
-  await loadArrayBuffer(ab, title);
+  // Keep a copy of the bytes (decoding detaches the buffer) so the track can be saved to Songs.
+  const blob = new Blob([ab], { type: ct });
+  await loadArrayBuffer(ab, title, { blob, name: title, kind: 'link', url: href, mime: ct });
 }
 
 const AUDIO_RE = /\.(mp3|ogg|oga|opus|flac|wav|m4a|mp4|aac|m4v|webm)$/i;
@@ -1324,6 +1547,7 @@ function updatePitchUI() {
     $('keyHint').append(document.createTextNode(S.keyLock ? 'Speed changes tempo only. Pitch stays put. Net key: ' : 'Pitch drops with speed, like a slowed turntable. Net key: '));
     const b = document.createElement('b'); b.textContent = nk; $('keyHint').append(b, document.createTextNode(' st'));
   }
+  emit('settings');
 }
 function updateChopUI() {
   pressOnly('chopLen', 'steps', S.chopSteps);
@@ -1334,6 +1558,7 @@ function updateChopUI() {
   $('intRead').textContent = String(Math.round(S.intensity * 100));
   pressOnly('chopStyle', 'style', S.style);
   matchPreset();
+  emit('settings');
 }
 function updatePlayUI() {
   $('playIco').className = S.playing ? 'pause-ico' : 'play-ico';
@@ -1348,6 +1573,21 @@ function matchPreset() {
   }
   document.querySelectorAll('.presets .btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === hit)));
 }
+function getSettings() {
+  return { speed: S.speed, pitch: S.pitch, octave: S.octave, keyLock: S.keyLock, chopSteps: S.chopSteps, autochop: S.autochop, intensity: S.intensity, style: S.style };
+}
+function applySettings(o) {
+  if (!o) return;
+  if (typeof o.pitch === 'number') S.pitch = clamp(o.pitch, -12, 12);
+  if (typeof o.octave === 'number') S.octave = clamp(Math.round(o.octave), -1, 1);
+  if (typeof o.keyLock === 'boolean') S.keyLock = o.keyLock;
+  if ([1, 2, 4, 8, 16].includes(o.chopSteps)) S.chopSteps = o.chopSteps;
+  if (typeof o.autochop === 'boolean') S.autochop = o.autochop;
+  if (typeof o.intensity === 'number') S.intensity = clamp(o.intensity, 0, 1);
+  if (o.style === 'screw' || o.style === 'watts') S.style = o.style;
+  setRate(typeof o.speed === 'number' ? clamp(o.speed, 0.5, 1) : S.speed);
+  updateChopUI();
+}
 function applyPreset(name) {
   const p = PRESETS[name];
   S.pitch = p.pitch; S.octave = p.octave; S.keyLock = p.keyLock;
@@ -1357,10 +1597,19 @@ function applyPreset(name) {
 }
 
 // ------------------------------------------------------------------ export: encoders
-function interleave16(chs, n) {
+// Export work runs in short slices that hand the main thread back every ~12 ms, so playback
+// (and the chop scheduler) keeps going smoothly while a file is being written, even on phones.
+async function sliced(n, step, fn) {
+  let last = performance.now();
+  for (let i = 0; i < n; i += step) {
+    fn(i, Math.min(n, i + step));
+    if (performance.now() - last > 12) { await yieldUI(); last = performance.now(); }
+  }
+}
+async function interleave16(chs, n) {
   const L = chs[0], R = chs[1] || chs[0], out = new Int16Array(n * 2);
   let s1 = 1, s2 = 7;
-  for (let i = 0; i < n; i++) {
+  await sliced(n, 32768, (a, b) => { for (let i = a; i < b; i++) {
     // TPDF dither
     s1 = (s1 * 16807) % 2147483647; s2 = (s2 * 48271) % 2147483647;
     const d = (s1 / 2147483647 - s2 / 2147483647);
@@ -1368,11 +1617,11 @@ function interleave16(chs, n) {
     s1 = (s1 * 16807) % 2147483647; s2 = (s2 * 48271) % 2147483647;
     const d2 = (s1 / 2147483647 - s2 / 2147483647);
     out[2 * i + 1] = clamp(Math.round(R[i] * 32767 + d2), -32768, 32767);
-  }
+  } });
   return out;
 }
-function encodeWav(chs, sr) {
-  const n = chs[0].length, pcm = interleave16(chs, n);
+async function encodeWav(chs, sr) {
+  const n = chs[0].length, pcm = await interleave16(chs, n);
   const hdr = new DataView(new ArrayBuffer(44));
   const w = (o, s) => { for (let i = 0; i < s.length; i++) hdr.setUint8(o + i, s.charCodeAt(i)); };
   w(0, 'RIFF'); hdr.setUint32(4, 36 + pcm.byteLength, true); w(8, 'WAVE'); w(12, 'fmt ');
@@ -1395,7 +1644,7 @@ async function wasmMp3() {
   } catch (e) { console.warn('WASM MP3 encoder unavailable, falling back to lamejs', e); return null; }
 }
 async function encodeMp3(chs, sr, onProg) {
-  const n = chs[0].length, BLOCK = 1152 * 40;
+  const n = chs[0].length, BLOCK = 1152 * 8;
   const w = await wasmMp3();
   if (w) {
     w.configure({ channels: 2, sampleRate: sr, bitrate: 320 });
@@ -1405,7 +1654,7 @@ async function encodeMp3(chs, sr, onProg) {
       const e = Math.min(n, i + BLOCK);
       const out = w.encode([chs[0].subarray(i, e), (chs[1] || chs[0]).subarray(i, e)]);
       if (out.length) parts.push(out.slice());
-      if (performance.now() - lastYield > 40) { onProg && onProg(e / n); await yieldUI(); lastYield = performance.now(); }
+      if (performance.now() - lastYield > 12) { onProg && onProg(e / n); await yieldUI(); lastYield = performance.now(); }
     }
     const fin = w.finalize(); if (fin.length) parts.push(fin.slice());
     return new Blob(parts, { type: 'audio/mpeg' });
@@ -1416,7 +1665,7 @@ async function encodeMp3Lame(chs, sr, onProg) {
   const lame = await ensureLame();
   if (!lame) throw new Error('MP3 encoder could not load. Choose WAV instead.');
   const enc = new lame.Mp3Encoder(2, sr, 320);
-  const n = chs[0].length, BLOCK = 1152 * 20;
+  const n = chs[0].length, BLOCK = 1152 * 4;
   const toI16 = (src, a, b) => { const o = new Int16Array(b - a); for (let i = a; i < b; i++) o[i - a] = clamp(Math.round(src[i] * 32767), -32768, 32767); return o; };
   const parts = [];
   let lastYield = performance.now();
@@ -1424,7 +1673,7 @@ async function encodeMp3Lame(chs, sr, onProg) {
     const e = Math.min(n, i + BLOCK);
     const buf = enc.encodeBuffer(toI16(chs[0], i, e), toI16(chs[1] || chs[0], i, e));
     if (buf.length) parts.push(new Uint8Array(buf));
-    if (performance.now() - lastYield > 40) { onProg && onProg(e / n); await yieldUI(); lastYield = performance.now(); }
+    if (performance.now() - lastYield > 12) { onProg && onProg(e / n); await yieldUI(); lastYield = performance.now(); }
   }
   const fin = enc.flush(); if (fin.length) parts.push(new Uint8Array(fin));
   return new Blob(parts, { type: 'audio/mpeg' });
@@ -1435,7 +1684,7 @@ const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; 
 async function makeZip(name, blob) {
   const data = new Uint8Array(await blob.arrayBuffer());
   let crc = 0xffffffff;
-  for (let i = 0; i < data.length; i++) crc = CRC_T[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+  await sliced(data.length, 1 << 20, (a, b) => { for (let i = a; i < b; i++) crc = CRC_T[(crc ^ data[i]) & 0xff] ^ (crc >>> 8); });
   crc = (crc ^ 0xffffffff) >>> 0;
   const nameB = new TextEncoder().encode(name);
   const lh = new DataView(new ArrayBuffer(30));
@@ -1464,10 +1713,10 @@ function exportName(kind) {
 async function finishExport(chs, sr, kind) {
   // Peak-normalise only if the render would clip.
   let peak = 0;
-  for (const ch of chs) for (let i = 0; i < ch.length; i++) { const a = ch[i] < 0 ? -ch[i] : ch[i]; if (a > peak) peak = a; }
-  if (peak > 0.989) { const g = 0.97 / peak; for (const ch of chs) for (let i = 0; i < ch.length; i++) ch[i] *= g; }
+  for (const ch of chs) await sliced(ch.length, 1 << 18, (a, b) => { for (let i = a; i < b; i++) { const v = ch[i] < 0 ? -ch[i] : ch[i]; if (v > peak) peak = v; } });
+  if (peak > 0.989) { const g = 0.97 / peak; for (const ch of chs) await sliced(ch.length, 1 << 18, (a, b) => { for (let i = a; i < b; i++) ch[i] *= g; }); }
   setStatus(S.fmt === 'mp3' ? 'Encoding MP3…' : 'Writing WAV…');
-  const blob = S.fmt === 'mp3' ? await encodeMp3(chs, sr, (p) => setProgress(0.75 + 0.25 * p)) : encodeWav(chs, sr);
+  const blob = S.fmt === 'mp3' ? await encodeMp3(chs, sr, (p) => setProgress(0.75 + 0.25 * p)) : await encodeWav(chs, sr);
   const name = exportName(kind);
   const r = { blob, name, seconds: chs[0].length / sr, zip: null };
   if (inArtifact()) r.zip = await makeZip(name, blob);
@@ -1506,7 +1755,9 @@ async function renderOffline(onProg) {
   for (const [a, b] of segs) { times.push(T); T += (b - a) / r; }
   const shift = currentShift(), wet = S.stretchReady && Math.abs(shift) > 0.01;
   let st = null, lat = 0;
-  const lenFor = (l) => Math.ceil((T + l + 0.1) * sr);
+  let tail = 0;
+  for (const x of EXT) if (typeof x.offlineTail === 'function') tail = Math.max(tail, x.offlineTail() || 0);
+  const lenFor = (l) => Math.ceil((T + l + tail + 0.1) * sr);
   let oc;
   if (wet) {
     // Build the stretcher first so we know its latency before sizing the render.
@@ -1522,7 +1773,10 @@ async function renderOffline(onProg) {
   const [lp1, lp2] = makeLowpassPair(oc);
   lp1.frequency.value = lp2.frequency.value = lowpassFreq(sr, r);
   bus.connect(lp1);
-  if (st) { lp2.connect(st); st.connect(oc.destination); } else lp2.connect(oc.destination);
+  let node = lp2;
+  if (st) { lp2.connect(st); node = st; }
+  for (const x of EXT) if (typeof x.offlineChain === 'function') { const c = x.offlineChain(oc, node); if (c) node = c; }
+  node.connect(oc.destination);
   for (let i = 0; i < segs.length; i++) {
     const [a, b] = segs[i], t = times[i], tEnd = i + 1 < segs.length ? times[i + 1] : T;
     const src = oc.createBufferSource(); src.buffer = S.buffer; src.playbackRate.value = r;
@@ -1541,8 +1795,14 @@ async function renderOffline(onProg) {
     oc.suspend(ts).then(() => { onProg(ts / total); oc.resume(); }).catch(() => {});
   }
   const out = await oc.startRendering();
-  const s0 = Math.round(lat * sr), n = Math.min(out.length - s0, Math.round(T * sr));
-  return { chs: [out.getChannelData(0).slice(s0, s0 + n), out.getChannelData(1).slice(s0, s0 + n)], sr, segs };
+  const s0 = Math.round(lat * sr), n = Math.min(out.length - s0, Math.round((T + tail) * sr));
+  const chs = [out.getChannelData(0).slice(s0, s0 + n), out.getChannelData(1).slice(s0, s0 + n)];
+  if (tail > 0) {
+    // Let echo and reverb tails ring out, then close with a short fade.
+    const f = Math.min(n, Math.round(0.5 * sr));
+    for (const ch of chs) for (let i = 0; i < f; i++) ch[n - f + i] *= 1 - i / f;
+  }
+  return { chs, sr, segs };
 }
 
 async function renderTrack() {
@@ -1659,7 +1919,7 @@ async function saveResult() {
 }
 
 // ------------------------------------------------------------------ grid tools
-function regrid(kind) {
+function regrid(kind, quiet) {
   if (!S.beats || S.beats.length < 4) return;
   const b = S.beats;
   if (kind === 'half') {
@@ -1680,11 +1940,25 @@ function regrid(kind) {
   if (S.loop) clearLoop();
   if (S.playing && E.cur) {
     // Re-seat the scheduler on the new grid.
-    E.cur.nextIdx = firstBoundaryAfter(posAt(S.ctx.currentTime + LOOKAHEAD));
+    E.cur.nextIdx = firstBoundaryAfter(posAt(S.ctx.currentTime + lookahead));
     E.st = newChopState(E.cur.nextIdx - 1);
   }
+  if (kind === 'half') S.gridEdit.scale *= 0.5;
+  else if (kind === 'double') S.gridEdit.scale *= 2;
+  S.gridEdit.barPhase = S.barPhase;
   updateSpeedUI();
-  setStatus('Grid: ' + S.bpm.toFixed(1) + ' BPM, bar line on beat ' + (S.barPhase + 1) + ' of the first bar.');
+  if (!quiet) setStatus('Grid: ' + S.bpm.toFixed(1) + ' BPM, bar line on beat ' + (S.barPhase + 1) + ' of the first bar.');
+  requestDraw();
+  emit('tempo');
+  emit('settings');
+}
+function applyGridEdit(ge) {
+  if (!ge || !S.beats) return;
+  let sc = ge.scale || 1;
+  while (sc < 0.99) { regrid('half', true); sc *= 2; }
+  while (sc > 1.01) { regrid('double', true); sc /= 2; }
+  if (typeof ge.barPhase === 'number') S.barPhase = mod(ge.barPhase, 4);
+  S.gridEdit = { scale: ge.scale || 1, barPhase: typeof ge.barPhase === 'number' ? S.barPhase : null };
   requestDraw();
 }
 
@@ -1735,7 +2009,7 @@ function bind() {
     tick();
   };
   const chopUp = () => { pad.classList.remove('is-down'); S.chopHeld = false; };
-  pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture && pad.setPointerCapture(e.pointerId); chopDown(e); });
+  pad.addEventListener('pointerdown', (e) => { try { pad.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ } chopDown(e); });
   pad.addEventListener('pointerup', chopUp);
   pad.addEventListener('pointercancel', chopUp);
   pad.addEventListener('lostpointercapture', chopUp);
@@ -1781,7 +2055,7 @@ function bind() {
     seek(clamp((e.clientX - r.left) / r.width, 0, 1) * dur());
   };
   let seeking = false;
-  overCanvas.addEventListener('pointerdown', (e) => { seeking = true; overCanvas.setPointerCapture(e.pointerId); seekFromEvent(e); });
+  overCanvas.addEventListener('pointerdown', (e) => { seeking = true; try { overCanvas.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ } seekFromEvent(e); });
   overCanvas.addEventListener('pointermove', (e) => { if (seeking && !S.playing) seekFromEvent(e); });
   overCanvas.addEventListener('pointerup', (e) => { if (seeking && S.playing) seekFromEvent(e); seeking = false; });
   overCanvas.addEventListener('pointercancel', () => { seeking = false; });
@@ -1817,18 +2091,38 @@ async function boot() {
   requestAnimationFrame(frame);
   if (inArtifact()) getDownloads();
   ensureCtx();
-  try {
-    const demo = await makeDemo(S.ctx.sampleRate);
-    if (!S.buffer) await useBuffer(demo, 'Demo beat · built in', true);
-  } catch (e) {
+  let restored = false;
+  for (const x of EXT) {
+    if (typeof x.initialLoad !== 'function' || restored) continue;
+    try { restored = !!(await x.initialLoad()); } catch (e) { console.warn('Restore failed', e); }
+  }
+  if (restored || S.buffer) return;
+  try { await loadDemo(); } catch (e) {
     console.warn('Demo failed', e);
     setStatus('Open a track to get started.');
   }
 }
+async function loadDemo() {
+  ensureCtx();
+  const demo = await makeDemo(S.ctx.sampleRate);
+  return useBuffer(demo, 'Demo beat · built in', true, { songId: 'builtin:demo' });
+}
 
-// Test hooks (used by the headless test suite; harmless in normal use).
-window.__chopshop = { S, E, buildGrid, spliceMatch, play, pause, seek, setRate, applyPreset, applyShift, toggleLoop, renderOffline, simulatePlan, useBuffer, loadArrayBuffer, encodeWav, encodeMp3, makeZip, currentShift, audiblePos,
-  chop: () => { if (E.st) E.st.manual++; tick(); }, setPitch: (p) => { S.pitch = p; applyShift(); }, setKeyLock: (v) => { S.keyLock = v; applyShift(); } };
+// Core API for the extension files and the headless test suite.
+const API = {
+  S, E, register(ext) {
+    EXT.push(ext);
+    if (S.G && typeof ext.graph === 'function') ext.graph(S.ctx, S.G);
+  },
+  emit, ensureCtx, decode, useBuffer, loadArrayBuffer, loadFile, loadDemo, cleanTitle, setStatus, requestDraw, fmtTime, clamp, mod, inArtifact,
+  play, pause, seek, setRate, applyPreset, applyShift, toggleLoop, clearLoop, currentShift, audiblePos, posAt, dur, dryLat, outLat,
+  beatIndexAtOrBefore, barPosOfBeat, getSettings, applySettings, applyGridEdit, regrid,
+  rollStart, reverseStart, endSlip, brake, spinUp, spinback, setCue, clearCue, triggerCue,
+  buildGrid, spliceMatch, renderOffline, simulatePlan, encodeWav, encodeMp3, makeZip,
+  chop: () => { if (E.st) E.st.manual++; tick(); }, setPitch: (p) => { S.pitch = p; applyShift(); }, setKeyLock: (v) => { S.keyLock = v; applyShift(); },
+};
+window.ChopShop = API;
+window.__chopshop = API;
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();

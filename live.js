@@ -1,8 +1,10 @@
 /* Chop Shop Live mode: performance pads, the two-copy crossfader, a DJ mixer and effects.
  *
  * Signal path (inserted between the deck's master and the limiter):
- *   master -> [A: as is | B: same audio N beats later] crossfader -> 3-band EQ -> DJ filter
+ *   Deck A ---------------------------\
+ *   Deck B (or a copy of A, N beats behind) -> crossfader -> duck -> 3-band EQ -> DJ filter
  *          -> tape (saturation, wow and flutter, hiss) -> dry + echo send + reverb send -> limiter
+ *   Mic ------------------------------------------------------------> dry + echo / reverb sends
  *
  * With every control at rest the chain is transparent (unity EQ, filters at their bypass
  * frequencies, sends at zero), so Easy mode sounds exactly like v1.
@@ -21,7 +23,7 @@ const store = {
 
 // ------------------------------------------------------------------ parameters
 const DEFAULTS = {
-  xfade: 0, curve: 'smooth', lag: 1, cutB: false,
+  xfade: 0.5, curve: 'smooth', lag: 1, cutB: false, bSource: 'deck', volA: 100, volB: 100,
   low: 0, mid: 0, high: 0, filter: 0, res: 30,
   echoOn: false, echoTime: 0.5, echoFb: 45, echoMix: 45,
   revOn: false, revSize: 2.5, revMix: 35,
@@ -44,7 +46,15 @@ function filterFreqs(v, sr) {
   return { lp: ny, hp: 20 * Math.pow(350, (v - 3) / 97), on: true };
 }
 function echoTail() { const fb = 0.9 * P.echoFb / 100; return fb < 0.05 ? P.echoTime * beatOut() * 2 : Math.min(8, P.echoTime * beatOut() * Math.log(0.001) / Math.log(fb)); }
-const isNeutral = (p) => !p.xfade && !p.cutB && !p.low && !p.mid && !p.high && Math.abs(p.filter) < 3 && !p.echoOn && !p.revOn && !p.tapeOn;
+const isNeutral = (p) => (p.bSource !== 'copy' || p.xfade <= 0.001) && p.xfade < 0.999 && !p.cutB && p.volA >= 100 && !p.low && !p.mid && !p.high && Math.abs(p.filter) < 3 && !p.echoOn && !p.revOn && !p.tapeOn;
+// Crossfader gains. Smooth: the "no dip" DJ curve, where both decks are at full level in the
+// middle and each one fades out only on the far side. Cut: hard switch at the very edges.
+function xfGains(x, curve) {
+  if (x <= 0.001) return [1, 0];
+  if (x >= 0.999) return [0, 1];
+  if (curve === 'cut') return [x > 0.95 ? (1 - x) / 0.05 : 1, x < 0.05 ? x / 0.05 : 1];
+  return [x <= 0.5 ? 1 : Math.cos((x - 0.5) * Math.PI), x >= 0.5 ? 1 : Math.sin(x * Math.PI)];
+}
 
 const noiseCache = new Map();
 function noiseBuffer(ctx) {
@@ -93,14 +103,18 @@ function buildFx(ctx, realtime) {
   const gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
   const bq = (type, f, q, g) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q != null) b.Q.value = q; if (g != null) b.gain.value = g; return b; };
   N.input = gain(1);
-  // Two copies of the same record: B runs N beats behind A, like DJ Screw's second turntable.
-  N.xA = gain(1); N.xB = gain(0); N.bDelay = ctx.createDelay(12); N.xSum = gain(1);
-  N.input.connect(N.xA); N.input.connect(N.bDelay); N.bDelay.connect(N.xB);
+  // Side B of the crossfader: Deck B, or a copy of Deck A running N beats behind
+  // (DJ Screw's second turntable with the same record).
+  N.xA = gain(1); N.xB = gain(0); N.xSum = gain(1);
+  N.bDelay = ctx.createDelay(12); N.bCopy = gain(0); N.bDeck = gain(1); N.bSrc = gain(1);
+  N.input.connect(N.xA); N.input.connect(N.bDelay); N.bDelay.connect(N.bCopy); N.bCopy.connect(N.bSrc);
+  N.bDeck.connect(N.bSrc); N.bSrc.connect(N.xB);
   N.xA.connect(N.xSum); N.xB.connect(N.xSum);
+  N.duck = gain(1);          // pulled down by the mic's talk-over ducking
   // 3-band EQ and the DJ filter
   N.low = bq('lowshelf', 250, null, 0); N.mid = bq('peaking', 1000, 0.7, 0); N.high = bq('highshelf', 3200, null, 0);
   N.lp = bq('lowpass', ctx.sampleRate / 2, 0); N.hp = bq('highpass', 0, 0);
-  N.xSum.connect(N.low); N.low.connect(N.mid); N.mid.connect(N.high); N.high.connect(N.lp); N.lp.connect(N.hp);
+  N.xSum.connect(N.duck); N.duck.connect(N.low); N.low.connect(N.mid); N.mid.connect(N.high); N.high.connect(N.lp); N.lp.connect(N.hp);
   // Tape: saturation, wow and flutter, a darker top end, hiss
   N.tapeOut = gain(1);
   N.tapeDry = gain(1); N.hp.connect(N.tapeDry); N.tapeDry.connect(N.tapeOut);
@@ -124,6 +138,9 @@ function buildFx(ctx, realtime) {
   N.echoHP.connect(N.echoFb); N.echoFb.connect(N.echo); N.echoHP.connect(N.out);
   N.revSend = gain(0); N.conv = ctx.createConvolver(); N.conv.normalize = true; N.revRet = gain(1);
   N.revSend.connect(N.conv); N.conv.connect(N.revRet); N.revRet.connect(N.out);
+  // Mic input joins after the music's EQ, filter and tape, with its own echo and reverb sends.
+  N.micIn = gain(1); N.micEcho = gain(0); N.micRev = gain(0);
+  N.micIn.connect(N.out); N.micIn.connect(N.micEcho); N.micEcho.connect(N.echo); N.micIn.connect(N.micRev); N.micRev.connect(N.conv);
   N.output = N.out;
 
   N.apply = function (p, active, immediate) {
@@ -135,14 +152,11 @@ function buildFx(ctx, realtime) {
       param.setTargetAtTime(v, now, tc);
       param.setValueAtTime(v, now + tc * 8); // land exactly on the target (bypass values must be exact)
     };
-    const q = active ? p : Object.assign({}, p, { xfade: 0, cutB: false, low: 0, mid: 0, high: 0, filter: 0, echoOn: false, revOn: false, tapeOn: false });
-    // crossfader
-    const x = q.cutB ? 1 : q.xfade;
-    let a, b;
-    if (x <= 0.001) { a = 1; b = 0; }
-    else if (q.curve === 'cut') { a = x > 0.95 ? (1 - x) / 0.05 : 1; b = x < 0.05 ? x / 0.05 : 1; }
-    else { a = Math.cos(x * Math.PI / 2); b = Math.sin(x * Math.PI / 2); }
-    set(N.xA.gain, a, 0.003); set(N.xB.gain, b, 0.003);
+    const q = active ? p : Object.assign({}, p, { xfade: 0, cutB: false, volA: 100, low: 0, mid: 0, high: 0, filter: 0, echoOn: false, revOn: false, tapeOn: false });
+    // crossfader + channel volumes (audio taper)
+    const [a, b] = xfGains(q.cutB ? 1 : q.xfade, q.curve);
+    set(N.xA.gain, a * Math.pow(q.volA / 100, 2), 0.003); set(N.xB.gain, b * Math.pow(q.volB / 100, 2), 0.003);
+    set(N.bCopy.gain, q.bSource === 'copy' ? 1 : 0, 0.005); set(N.bDeck.gain, q.bSource === 'copy' ? 0 : 1, 0.005);
     set(N.bDelay.delayTime, clamp(q.lag * beatOut(), 0.01, 11.9), 0.05);
     // EQ + filter
     set(N.low.gain, eqDb(q.low)); set(N.mid.gain, eqDb(q.mid)); set(N.high.gain, eqDb(q.high));
@@ -168,6 +182,7 @@ function buildFx(ctx, realtime) {
       if (N.conv.buffer !== ir) N.conv.buffer = ir;
       if (!N.linked.rev) { N.tapeOut.connect(N.revSend); N.linked.rev = true; }
     }
+    if (q.micRevOn && !N.conv.buffer) N.conv.buffer = makeIR(ctx, q.revSize);
     clearTimeout(N.timers.rev);
     if (!q.revOn && N.linked.rev && realtime) N.timers.rev = setTimeout(() => { try { N.tapeOut.disconnect(N.revSend); } catch (e) { /* gone */ } N.linked.rev = false; }, (q.revSize + 0.5) * 1000);
     set(N.revSend.gain, q.revOn ? 0.9 * q.revMix / 100 : 0, 0.02);
@@ -208,7 +223,9 @@ CS.register({
 
 // ------------------------------------------------------------------ UI: controls
 const SLIDERS = [
-  { id: 'xfade', min: 0, max: 100, step: 1, get: () => P.xfade * 100, set: (v) => { P.xfade = v / 100; }, fmt: (v) => (v <= 0 ? 'A' : v >= 100 ? 'B' : 'A ' + (100 - v) + ' · B ' + v) },
+  { id: 'xfade', min: 0, max: 100, step: 1, get: () => P.xfade * 100, set: (v) => { P.xfade = v / 100; }, fmt: (v) => { const [a, b] = xfGains(v / 100, P.curve); return a >= 0.999 && b >= 0.999 ? 'A + B' : b <= 0.001 ? 'A' : a <= 0.001 ? 'B' : 'A ' + Math.round(a * 100) + ' · B ' + Math.round(b * 100); } },
+  { id: 'volA', min: 0, max: 100, step: 1, key: 'volA', fmt: fmtVol },
+  { id: 'volB', min: 0, max: 100, step: 1, key: 'volB', fmt: fmtVol },
   { id: 'eqLow', min: -100, max: 100, step: 1, key: 'low', fmt: fmtEq },
   { id: 'eqMid', min: -100, max: 100, step: 1, key: 'mid', fmt: fmtEq },
   { id: 'eqHigh', min: -100, max: 100, step: 1, key: 'high', fmt: fmtEq },
@@ -222,6 +239,7 @@ const SLIDERS = [
   { id: 'warmth', min: 0, max: 100, step: 1, key: 'warmth', fmt: (v) => String(v) },
   { id: 'hiss', min: 0, max: 100, step: 1, key: 'hiss', fmt: (v) => String(v) },
 ];
+function fmtVol(v) { return v <= 0 ? 'Off' : v >= 100 ? '0 dB' : (40 * Math.log10(v / 100)).toFixed(1) + ' dB'; }
 function fmtEq(v) { const db = eqDb(v); return db <= -59 ? 'KILL' : (db > 0.05 ? '+' : db < -0.05 ? '−' : '') + Math.abs(db).toFixed(1) + ' dB'; }
 function fmtHz(f) { return f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + ' kHz' : Math.round(f) + ' Hz'; }
 const sliderGet = (s) => (s.get ? s.get() : P[s.key]);
@@ -251,6 +269,7 @@ function setMode(m) {
   document.querySelectorAll('#modeSeg .btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   if (mode !== 'live') { CS.endSlip(true); P.cutB = false; }
   applyLive(false);
+  CS.emit('mode', mode);
   layout();
   CS.requestDraw();
 }
@@ -332,14 +351,15 @@ function bind() {
     const onInput = () => { sliderSet(s, +el.value); $('lv-' + s.id + '-r').textContent = s.fmt(+el.value); el.setAttribute('aria-valuetext', s.fmt(+el.value)); if (!s.onChange) applyLive(false); };
     el.addEventListener('input', onInput);
     if (s.onChange) el.addEventListener('change', () => applyLive(false));
-    const resetValue = s.key ? DEFAULTS[s.key] : s.id === 'xfade' ? 0 : DEFAULTS.revSize * 10;
+    const resetValue = s.key ? DEFAULTS[s.key] : s.id === 'xfade' ? DEFAULTS.xfade * 100 : DEFAULTS.revSize * 10;
     el.addEventListener('dblclick', () => { sliderSet(s, resetValue); syncControls(); applyLive(false); });
   }
   document.querySelectorAll('#lv-lag .btn').forEach((b) => b.addEventListener('click', () => { P.lag = +b.dataset.lag; syncControls(); applyLive(false); }));
   document.querySelectorAll('#lv-curve .btn').forEach((b) => b.addEventListener('click', () => { P.curve = b.dataset.curve; syncControls(); applyLive(false); }));
+  $('lv-xfCenter').addEventListener('click', () => { P.xfade = 0.5; syncControls(); applyLive(false); });
   document.querySelectorAll('#lv-echoTime .btn').forEach((b) => b.addEventListener('click', () => { P.echoTime = +b.dataset.time; syncControls(); applyLive(false); }));
   for (const k of ['echoOn', 'revOn', 'tapeOn']) $('lv-' + k).addEventListener('click', () => { P[k] = !P[k]; syncControls(); applyLive(false); });
-  $('lv-mixReset').addEventListener('click', () => { Object.assign(P, { xfade: 0, low: 0, mid: 0, high: 0, filter: 0, res: DEFAULTS.res }); syncControls(); applyLive(false); });
+  $('lv-mixReset').addEventListener('click', () => { Object.assign(P, { low: 0, mid: 0, high: 0, filter: 0, res: DEFAULTS.res }); syncControls(); applyLive(false); });
   $('lv-fxReset').addEventListener('click', () => { Object.assign(P, { echoOn: false, revOn: false, tapeOn: false }); syncControls(); applyLive(false); });
   document.querySelectorAll('#modeSeg .btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
@@ -399,6 +419,6 @@ function bind() {
   setMode(mode);
 }
 
-window.ChopShopLive = { P, DEFAULTS, setMode, getMode: () => mode, apply: applyLive, buildFx, eqDb, filterFreqs };
+window.ChopShopLive = { P, DEFAULTS, setMode, getMode: () => mode, apply: applyLive, sync: syncControls, buildFx, eqDb, filterFreqs, xfGains, fx: () => fx };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
 })();

@@ -289,6 +289,21 @@ body.wide .tabpanel + .tabpanel { padding-top: 14px; border-top: 2px solid var(-
 .fader.sm .rail { height: 10px; }
 .fader.sm .center { top: 8px; bottom: 8px; }
 
+/* ---------- deck B + mic */
+.b-deck, .b-samples, .b-copy { display: grid; gap: 10px; }
+.b-label { padding: 6px 10px; }
+#bCanvas { display: block; width: 100%; height: 58px; background: var(--well); border: 2px solid; border-color: var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo); cursor: pointer; touch-action: none; }
+.b-song { flex: 1 1 0; min-width: 0; width: auto; }
+.b-transport { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.pad.slice { min-height: 58px; background: var(--pad-alt); }
+.pad.slice small { color: var(--dim); }
+.mic-meter { flex: 1 1 auto; height: 16px; margin-left: 12px; background: var(--well); border: 2px solid; border-color: var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo); }
+.mic-meter i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--lean-deep), var(--lean-hi)); transition: width 40ms linear; }
+.mic-meter i.hot { background: linear-gradient(90deg, var(--lean), var(--rec)); }
+.mic-grid { display: grid; gap: 8px; }
+.tabs [role="tab"] { padding-inline: 8px; }
+@media (max-width: 420px) { .tabs [role="tab"] { padding-inline: 5px; font-size: 11px; } }
+
 @media (min-width: 700px) {
   #vizCanvas { height: 160px; }
 }
@@ -394,8 +409,10 @@ body.wide .tabpanel + .tabpanel { padding-top: 14px; border-top: 2px solid var(-
       <h2>Live</h2>
       <div class="tabs" role="tablist" id="liveTabs" aria-label="Live controls">
         <button class="btn small" type="button" role="tab" id="tabPads" aria-controls="panelPads" aria-selected="true">Pads</button>
+        <button class="btn small" type="button" role="tab" id="tabDeckB" aria-controls="panelDeckB" aria-selected="false" tabindex="-1">Deck B</button>
         <button class="btn small" type="button" role="tab" id="tabMixer" aria-controls="panelMixer" aria-selected="false" tabindex="-1">Mixer</button>
         <button class="btn small" type="button" role="tab" id="tabFx" aria-controls="panelFx" aria-selected="false" tabindex="-1">FX</button>
+        <button class="btn small" type="button" role="tab" id="tabMic" aria-controls="panelMic" aria-selected="false" tabindex="-1">Mic</button>
       </div>
     </div>
 
@@ -418,34 +435,108 @@ body.wide .tabpanel + .tabpanel { padding-top: 14px; border-top: 2px solid var(-
       <p class="hint">Cues: tap to set on the nearest beat, tap again to jump there on the next beat, hold to clear. Rolls and Reverse play while held. The song keeps running underneath and picks up where it would have been.</p>
     </div>
 
+
+    <div class="tabpanel" id="panelDeckB" role="tabpanel" aria-labelledby="tabDeckB">
+      <h3 class="tp-title">Deck B</h3>
+      <p class="hint">The second turntable: vocals, samples or another song, mixed in with the crossfader.</p>
+      <div class="seg" role="radiogroup" aria-label="Deck B mode" id="bMode">
+        <button class="btn small" type="button" data-bmode="track" aria-pressed="true">Track</button>
+        <button class="btn small" type="button" data-bmode="samples" aria-pressed="false">Samples</button>
+        <button class="btn small" type="button" data-bmode="copy" aria-pressed="false">Copy of A</button>
+      </div>
+      <div class="b-deck">
+        <div class="tape-label b-label"><span class="side">B</span><span class="title" id="bTitle">Empty</span><span class="readout" id="bTime" style="color: var(--tape-ink); text-shadow: none;">0:00</span></div>
+        <canvas id="bCanvas" aria-label="Deck B waveform. Tap to seek."></canvas>
+        <div class="load-row">
+          <button class="btn small" type="button" id="bOpen">Open file</button>
+          <select class="ia-pick b-song" id="bSong" aria-label="Load a song from Songs onto Deck B"><option value="">Load from Songs…</option></select>
+        </div>
+        <div class="load-row">
+          <input class="url" id="bUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="or paste a link for Deck B">
+          <button class="btn small" type="button" id="bUrlBtn">Load</button>
+        </div>
+        <input type="file" id="bFile" accept="audio/*,video/*,.mp3,.mp4,.m4a,.wav,.ogg,.oga,.opus,.flac,.aac,.webm" hidden>
+        <div class="b-transport">
+          <button class="btn" type="button" id="bPlay"><span class="play-ico"></span><span>Play B</span></button>
+          <button class="btn small" type="button" id="bSync" aria-pressed="true">Sync on</button>
+          <button class="btn small" type="button" id="bLoop" aria-pressed="false">Loop off</button>
+        </div>
+        <p class="hint">Sync locks Deck B to Deck A's tempo and beat: it starts on A's next beat, bar line on bar line, and stays locked.</p>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="bSpeed">Speed B</label><span class="readout sm" id="bSpeed-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><div class="center"></div><input id="bSpeed" type="range" min="50" max="150" step="1" value="100"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="bPitch">Pitch B</label><span class="readout sm" id="bPitch-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><div class="center"></div><input id="bPitch" type="range" min="-12" max="12" step="0.5" value="0"></div>
+    </div>
+        <div>
+          <span class="label">When Deck B slows down</span>
+          <div class="seg" role="radiogroup" aria-label="Deck B key mode" id="bKey">
+            <button class="btn small" type="button" data-key="vinyl" aria-pressed="true">Pitch drops</button>
+            <button class="btn small" type="button" data-key="lock" aria-pressed="false">Key lock</button>
+          </div>
+        </div>
+      </div>
+      <div class="b-samples" hidden>
+        <div class="sect-head"><span class="label">Slice length</span><button class="btn small" type="button" id="bQuant" aria-pressed="true">On beat</button></div>
+        <div class="seg" role="radiogroup" aria-label="Slice length" id="bSlice">
+          <button class="btn small" type="button" data-slice="0.5" aria-pressed="false">½ beat</button>
+          <button class="btn small" type="button" data-slice="1" aria-pressed="true">1 beat</button>
+          <button class="btn small" type="button" data-slice="2" aria-pressed="false">2 beats</button>
+          <button class="btn small" type="button" data-slice="4" aria-pressed="false">1 bar</button>
+        </div>
+        <div class="pads slice-pads">
+        <button class="pad slice" type="button" data-act="slice" data-k="0"><b>S1</b><small>5</small></button>
+        <button class="pad slice" type="button" data-act="slice" data-k="1"><b>S2</b><small>6</small></button>
+        <button class="pad slice" type="button" data-act="slice" data-k="2"><b>S3</b><small>7</small></button>
+        <button class="pad slice" type="button" data-act="slice" data-k="3"><b>S4</b><small>8</small></button>
+        <button class="pad slice" type="button" data-act="slice" data-k="4"><b>S5</b><small>T</small></button>
+        <button class="pad slice" type="button" data-act="slice" data-k="5"><b>S6</b><small>Y</small></button>
+        <button class="pad slice" type="button" data-act="slice" data-k="6"><b>S7</b><small>U</small></button>
+        <button class="pad slice" type="button" data-act="slice" data-k="7"><b>S8</b><small>I</small></button>
+        </div>
+        <div class="sect-head"><button class="btn small" type="button" id="bPrev" aria-label="Previous eight slices">‹</button><span class="label" id="bPage">Slices 1–8</span><button class="btn small" type="button" id="bNext" aria-label="Next eight slices">›</button></div>
+        <p class="hint">Each pad plays one slice of Deck B, cut on its beat grid. "On beat" lands it on Deck A's next beat.</p>
+      </div>
+      <div class="b-copy" hidden>
+        <p class="hint">Deck B is a second copy of Deck A's record, running behind it. Slide the crossfader to B to cut back a beat; the middle doubles it. DJ Screw's two-turntable chop.</p>
+        <span class="label">Copy B runs behind by</span>
+        <div class="seg" role="radiogroup" aria-label="How far copy B runs behind" id="lv-lag">
+          <button class="btn small" type="button" data-lag="0.5" aria-pressed="false">½</button>
+          <button class="btn small" type="button" data-lag="1" aria-pressed="true">1</button>
+          <button class="btn small" type="button" data-lag="2" aria-pressed="false">2</button>
+          <button class="btn small" type="button" data-lag="4" aria-pressed="false">Bar</button>
+        </div>
+      </div>
+      <p class="status" id="bStatus" role="status" aria-live="polite"></p>
+    </div>
+
     <div class="tabpanel" id="panelMixer" role="tabpanel" aria-labelledby="tabMixer">
       <h3 class="tp-title">Mixer</h3>
       <div class="fx-block first">
-        <div class="fx-head"><h3>Two-copy chop</h3></div>
-        <p class="hint">Copy B is the same record running behind A, like DJ Screw's second turntable. Slide to B to cut back a beat. The middle plays both.</p>
+        <div class="fx-head"><h3>Crossfader</h3><button class="btn small" type="button" id="lv-xfCenter">Center</button></div>
+        <p class="hint">Deck A on the left, Deck B on the right. In the middle both play at full level.</p>
     <div class="ctl sm">
-      <div class="ctl-head"><label class="label" for="lv-xfade">Crossfader</label><span class="readout sm" id="lv-xfade-r"></span></div>
-      <div class="fader sm"><div class="rail"></div><input id="lv-xfade" type="range" min="0" max="100" step="1" value="0"></div>
+      <div class="ctl-head"><label class="label" for="lv-xfade">A ↔ B</label><span class="readout sm" id="lv-xfade-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><div class="center"></div><input id="lv-xfade" type="range" min="0" max="100" step="1" value="50"></div>
       <div class="scale" aria-hidden="true"><span style="left: 14px; transform: none;">A</span><span style="right: 14px; left: auto; transform: none;">B</span></div>
     </div>
-        <div class="row2">
-          <div>
-            <span class="label">B runs behind by</span>
-            <div class="seg" role="radiogroup" aria-label="How far copy B runs behind" id="lv-lag">
-              <button class="btn small" type="button" data-lag="0.5" aria-pressed="false">½</button>
-              <button class="btn small" type="button" data-lag="1" aria-pressed="true">1</button>
-              <button class="btn small" type="button" data-lag="2" aria-pressed="false">2</button>
-              <button class="btn small" type="button" data-lag="4" aria-pressed="false">Bar</button>
-            </div>
-          </div>
-          <div>
-            <span class="label">Fader curve</span>
-            <div class="seg" role="radiogroup" aria-label="Crossfader curve" id="lv-curve">
-              <button class="btn small" type="button" data-curve="smooth" aria-pressed="true">Smooth</button>
-              <button class="btn small" type="button" data-curve="cut" aria-pressed="false">Cut</button>
-            </div>
+        <div>
+          <span class="label">Fader curve</span>
+          <div class="seg" role="radiogroup" aria-label="Crossfader curve" id="lv-curve">
+            <button class="btn small" type="button" data-curve="smooth" aria-pressed="true">Smooth</button>
+            <button class="btn small" type="button" data-curve="cut" aria-pressed="false">Cut</button>
           </div>
         </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-volA">Volume A</label><span class="readout sm" id="lv-volA-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-volA" type="range" min="0" max="100" step="1" value="100"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="lv-volB">Volume B</label><span class="readout sm" id="lv-volB-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="lv-volB" type="range" min="0" max="100" step="1" value="100"></div>
+    </div>
       </div>
       <div class="fx-block">
         <div class="fx-head"><h3>EQ</h3><button class="btn small" type="button" id="lv-mixReset">Flat</button></div>
@@ -526,6 +617,31 @@ body.wide .tabpanel + .tabpanel { padding-top: 14px; border-top: 2px solid var(-
     </div>
       </div>
       <button class="btn" type="button" id="lv-fxReset">All effects off</button>
+    </div>
+
+    <div class="tabpanel" id="panelMic" role="tabpanel" aria-labelledby="tabMic">
+      <h3 class="tp-title">Mic</h3>
+      <div class="sect-head">
+        <button class="btn" type="button" id="micOn" aria-pressed="false">Mic off</button>
+        <div class="mic-meter" aria-hidden="true"><i id="micMeterBar"></i></div>
+      </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="micLevel">Mic level</label><span class="readout sm" id="micLevel-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="micLevel" type="range" min="0" max="100" step="1" value="70"></div>
+    </div>
+    <div class="ctl sm">
+      <div class="ctl-head"><label class="label" for="micScrew">Screwed voice</label><span class="readout sm" id="micScrew-r"></span></div>
+      <div class="fader sm"><div class="rail"></div><input id="micScrew" type="range" min="-8" max="0" step="0.5" value="0"></div>
+      <div class="scale" aria-hidden="true"><span style="left: 14px; transform: none;">Deep</span><span style="right: 14px; left: auto; transform: none;">Off</span></div>
+    </div>
+      <div class="mic-grid">
+        <div class="fx-head"><span class="label">Echo on mic</span><button class="btn small" type="button" id="micEcho" aria-pressed="false">Off</button></div>
+        <div class="fx-head"><span class="label">Reverb on mic</span><button class="btn small" type="button" id="micRev" aria-pressed="false">Off</button></div>
+        <div class="fx-head"><span class="label">Dip the music while I talk</span><button class="btn small" type="button" id="micDuck" aria-pressed="false">Off</button></div>
+        <div class="fx-head"><span class="label">Headphones mode</span><button class="btn small" type="button" id="micPhones" aria-pressed="false">Off</button></div>
+      </div>
+      <p class="hint">Use headphones, or the speakers will feed back into the mic. Headphones mode turns off echo cancelling for the cleanest sound. Echo and reverb use the settings in the FX tab. Record captures the mic with the mix.</p>
+      <p class="status" id="micStatus" role="status" aria-live="polite"></p>
     </div>
   </section>
   <div id="livePanelSlot" hidden></div>
@@ -658,7 +774,7 @@ body.wide .tabpanel + .tabpanel { padding-top: 14px; border-top: 2px solid var(-
       <span class="badge88">BEST HEARD<br>AT 70%</span>
     </div>
     <p class="keys">Keys: <kbd>Space</kbd> play · <kbd>C</kbd> chop (hold) · <kbd>L</kbd> loop · <kbd>S</kbd> screw it · <kbd>←</kbd> <kbd>→</kbd> jump a bar</p>
-    <p class="keys">Live mode: <kbd>1</kbd>–<kbd>4</kbd> cues (<kbd>Shift</kbd> clears) · <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> rolls · <kbd>V</kbd> reverse · <kbd>X</kbd> cut to B · <kbd>B</kbd> brake · <kbd>N</kbd> spinback</p>
+    <p class="keys">Live mode: <kbd>1</kbd>–<kbd>4</kbd> cues (<kbd>Shift</kbd> clears) · <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> rolls · <kbd>V</kbd> reverse · <kbd>X</kbd> cut to B · <kbd>B</kbd> brake · <kbd>N</kbd> spinback · <kbd>P</kbd> play Deck B · <kbd>5</kbd>–<kbd>8</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd> <kbd>I</kbd> sample pads</p>
     <p>Presets are a tribute to DJ Screw and Michael “5000” Watts. Chop Shop isn't affiliated with either.</p>
     <p>Pitch engine: Signalsmith Stretch (MIT). MP3 encoder: LAME (LGPL) via wasm-media-encoders, with lamejs as a fallback. Everything runs on your device; nothing is uploaded.</p>
   </footer>
@@ -681,5 +797,7 @@ body.wide .tabpanel + .tabpanel { padding-top: 14px; border-top: 2px solid var(-
 <script src="live.js"></script>
 <script src="library.js"></script>
 <script src="viz.js"></script>
+<script src="deckb.js"></script>
+<script src="mic.js"></script>
 </body>
 </html>

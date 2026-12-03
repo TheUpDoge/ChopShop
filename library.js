@@ -256,6 +256,16 @@ function bind() {
   $('queueBtn').addEventListener('click', () => { queueOn = !queueOn; ls.set('queue', queueOn); render(); });
   refresh();
 }
-window.ChopShopLibrary = { refresh, loadSong, saveCurrent, renameSong, deleteSong, playNext, list, setQueue: (v) => { queueOn = !!v; ls.set('queue', queueOn); render(); } };
+// Raw data for another deck (Deck B): the stored bytes and the cached analysis.
+async function getSongData(id) {
+  const meta = songs.find((x) => x.id === id);
+  if (!meta) return null;
+  const rec = await get('audio', id);
+  if (!rec || !rec.bytes) return null;
+  let analysis = null;
+  try { const a = await get('analysis', id); if (a && a.v === ANALYSIS_VERSION) analysis = a.data; } catch (e) { /* re-analyse */ }
+  return { meta, bytes: rec.bytes, analysis };
+}
+window.ChopShopLibrary = { getSongData, refresh, loadSong, saveCurrent, renameSong, deleteSong, playNext, list, setQueue: (v) => { queueOn = !!v; ls.set('queue', queueOn); render(); } };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
 })();

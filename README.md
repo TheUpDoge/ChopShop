@@ -5,9 +5,9 @@ the beat, and export the tape. Chopped up, not slopped up.
 
 Everything runs on your device. No server, no uploads, no account.
 
-**New in v2:** a Songs library that remembers your tracks and how you left them, an
-audio-reactive visualizer, and Live mode for DJs and producers (pads, a two-copy crossfader,
-EQ, filter, echo, reverb and gray-tape effects). See [CHANGELOG.md](CHANGELOG.md).
+**New in v3: two turntables and a microphone.** Deck B plays vocals, samples or another song,
+beat-synced to Deck A, mixed in with a real crossfader, and the mic lets you talk or rap over the
+mix. v2 added the Songs library, the visualizer and Live mode. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Run it
 
@@ -77,8 +77,8 @@ The Songs list keeps your tracks on this device so they are there every time you
 
 ## Live mode (DJ / producer)
 
-Switch **Easy | Live** at the top. Live adds a panel with three tabs (on a wide screen all three
-sit in a second column):
+Switch **Easy | Live** at the top. Live adds a panel with five tabs: Pads, Deck B, Mixer, FX and
+Mic (on a wide screen they all sit in a second column). The big deck at the top is Deck A.
 
 **Pads**
 
@@ -89,15 +89,33 @@ sit in a second column):
 | **BRAKE / START** | Playing: a turntable brake, slowing to a stop over a beat. Stopped: a tape start that spins up to speed. |
 | **SPIN** | Backspin, then stop. The playhead lands on a beat, ready to drop back in. |
 | **REVERSE** | Hold to play backwards. Slip, like the rolls. |
-| **CUT B** | Hold to cut to copy B (see the crossfader). |
+| **CUT B** | Hold to cut to Deck B only; let go and the crossfader goes back where it was. |
+
+**Deck B (the second turntable)**
+
+Load it with **Open file**, **Load from Songs…**, or a direct link. Then pick a mode:
+
+| Mode | What it does |
+|---|---|
+| **Track** | Plays the file against Deck A. Use it for an acapella, a second song, a drum loop. |
+| **Samples** | Cuts Deck B into eight slices on its beat grid (½ beat, 1 beat, 2 beats or a bar each) and puts them on pads S1–S8. **On beat** fires each slice on Deck A's next beat; ‹ › pages through more slices. One slice plays at a time. |
+| **Copy of A** | Deck B becomes a second copy of Deck A's record, running ½ beat, 1 beat, 2 beats or a bar behind. Slide the crossfader to B to cut back; the middle doubles it. This is DJ Screw's two-turntable chop. |
+
+| Control | What it does |
+|---|---|
+| **Play B / Pause B** | With Sync on and Deck A playing, B starts on A's next beat with the bar lines lined up. |
+| **Sync** | Locks Deck B to Deck A's tempo and beat. B follows A's speed slider, and a gentle phase lock (at most 0.4% speed, about 7 cents) keeps it on the beat. If a chop on A moves the beat by half a beat, B re-syncs on the next beat. A track at double or half the tempo locks to A's half-beats or every other beat instead of being sped up or slowed down by 2×. |
+| **Loop** | Loops Deck B over its whole bars, for drum loops and hooks. |
+| **Speed B** | Deck B's own speed, 50–150%, when Sync is off. |
+| **Pitch B + Pitch drops / Key lock** | Same as Deck A. With *Pitch drops*, an acapella synced to a screwed beat gets screwed too. *Key lock* keeps the vocal's original key. |
+| **Waveform strip** | Tap or drag to seek Deck B. |
 
 **Mixer**
 
 | Control | What it does |
 |---|---|
-| **Crossfader A ↔ B** | Two copies of the same record, with B running behind A, like DJ Screw's second turntable. Slide to B to cut back; the middle plays both for the doubled sound. |
-| **B runs behind by** | ½ beat, 1 beat, 2 beats or a bar. |
-| **Fader curve** | *Smooth* (constant power) or *Cut* (both full until the very edge, for quick cuts). |
+| **Crossfader A ↔ B** | Deck A on the left, Deck B on the right. *Smooth* is a no-dip DJ curve: in the middle both decks play at full level, and each fades out only on the far side. *Cut* switches hard at the very edges, for quick cuts. **Center** puts it back in the middle. |
+| **Volume A / Volume B** | Channel faders. |
 | **EQ Low / Mid / High** | −∞ to +6 dB. All the way left kills the band. **Flat** resets. |
 | **Filter sweep + Resonance** | One-knob DJ filter: left is low-pass, right is high-pass, centre is off. |
 
@@ -109,14 +127,33 @@ sit in a second column):
 | **Reverb** | Room size (0.5–6 s), Reverb level. |
 | **Gray tape** | Wobble (wow and flutter), Warmth (saturation, darker top), Hiss. The dubbed-cassette feel. |
 
+EQ, filter and effects work on the whole mix (both decks).
+
+**Mic**
+
+| Control | What it does |
+|---|---|
+| **Mic on** | Asks the browser for the microphone, then puts it in the mix. The meter shows your level. |
+| **Mic level** | Up to +6 dB. |
+| **Screwed voice** | Pitches your voice down live, up to 8 semitones. You hear yourself about a tenth of a second late with it on. |
+| **Echo / Reverb on mic** | Sends the mic to the echo and reverb (their settings live in the FX tab). |
+| **Dip the music while I talk** | Talk-over ducking: the music drops about 9 dB while you're on the mic and comes back when you stop. |
+| **Headphones mode** | Turns off the browser's echo cancelling and noise suppression for the cleanest sound. Only use it with headphones. |
+
+Use headphones: speakers feed back into the mic. The mic works in the downloaded app or any copy
+served over https or localhost. The hosted preview can't use microphones. In a recording the
+voice sits a little behind the beat (your device's input plus output delay, typically 20–80 ms),
+because you sing to the music as you hear it.
+
 Double-click any slider to reset it. **All effects off** clears the FX tab. Switching back to
 Easy bypasses the whole Live chain; your Live settings come back when you return.
 
 Live keyboard: `1`–`4` cues (`Shift` clears) · `Q` `W` `E` `R` rolls · `V` reverse · `X` cut to B ·
-`B` brake / tape start · `N` spinback.
+`B` brake / tape start · `N` spinback · `P` play / pause Deck B · `5`–`8` and `T` `Y` `U` `I` sample pads.
 
-**Export in Live mode:** Render applies the mixer and effects (and lets echo and reverb tails ring
-out). Record captures everything you do live, pads included.
+**Export in Live mode:** Render renders Deck A with the mixer and effects (and lets echo and
+reverb tails ring out). For a set with Deck B or the mic, use **Record**: it captures both decks,
+the mic, pads and chops exactly as you play them.
 
 ## Controls
 
@@ -178,7 +215,7 @@ v2 additions, measured the same way:
 
 - Live chain at rest is sample-exact (Easy mode sounds exactly like v1)
 - EQ kill −48 dB on its band (others move 0.04 dB); filter sweeps −57 dB / −52 dB
-- echo lands on the beat division to 0.1 ms; two-copy crossfader lag exact to 0.2 ms
+- echo lands on the beat division to 0.1 ms; copy-of-A lag exact to 0.1 ms
 - gray tape wobble ±1.2%; reverb and hiss present; render keeps the echo tail
 - rolls and reverse drop back to the exact slip position (0.0 ms); brake ends where a linear
   slow-down puts it; tape start reaches speed (1.000×); spinback lands on a beat
@@ -188,6 +225,16 @@ v2 additions, measured the same way:
   about 240 ms, rename, delete, queue
 - phone emulation (Pixel 7) with the CPU slowed 4×, visualizer on: about 29 fps, no late beats,
   no long main-thread tasks, no audio dropouts, chopped library track exported
+
+v3 additions:
+
+- two decks at different tempos (92 and 100 BPM), Deck A screwed to 70%, recorded through the
+  real output: every Deck B beat lands on a Deck A beat, median offset 0.1 ms, 90% within
+  0.5 ms. That held through a speed change and a 1-beat chop. One beat was off right after a
+  ½-beat chop, then B re-synced on the next beat.
+- sample pads land on Deck A's beat to 0.01 ms, and choke each other
+- mic chain (fed a test tone, since headless tests have no microphone): correct level, screwed
+  voice −4 st within 1.5 cents, ducking dips the music to 0.35 and brings it back, echo send
 
 Still not done: the real-track and real-phone tests from the work orders, Mitchel's Suno song
 "End of the Day" (V2) on an actual phone. Load it and judge it by ear. The tests above are
@@ -201,6 +248,7 @@ python3 tests/make_test_song.py   # writes tests/assets/ (needs ffmpeg)
 python3 -m http.server 8765       # from the folder that contains chop-shop/
 node chop-shop/tests/run_tests.js http://localhost:8765/chop-shop/      # v1: engine, beats, pitch, splices, export
 node chop-shop/tests/run_v2_tests.js http://localhost:8765/chop-shop/   # v2: Live FX + pads, Songs, phone + visuals
+node chop-shop/tests/run_v3_tests.js http://localhost:8765/chop-shop/   # v3: Deck B sync, sample pads, mic chain
 ```
 
 Needs Node with Playwright and Chromium. Other scripts in `tests/`: `analyze_node.js` (beat
@@ -212,7 +260,9 @@ tracker on a WAV, no browser), `file_protocol.js`, `url_loading.js`, `bench_shif
 ```
 index.html      page and styles
 app.js          audio engine, beat tracking, chops, performance moves, UI, export
-live.js         Live mode: pads, two-copy crossfader, EQ, filter, echo, reverb, gray tape
+live.js         Live mode: pads, crossfader and channel faders, EQ, filter, echo, reverb, gray tape
+deckb.js        Deck B: second turntable (track, sample pads, copy of A), sync and phase lock
+mic.js          microphone: level, screwed voice, echo/reverb sends, talk-over ducking
 library.js      Songs library (IndexedDB), per-song settings, queue
 viz.js          visualizer and animated background
 vendor/         Signalsmith Stretch, WASM LAME encoder, lamejs fallback (see vendor/README.md)

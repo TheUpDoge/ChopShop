@@ -1219,32 +1219,36 @@ function blockedMsg() {
     : 'That site blocked the download. Save the file to your device, then drop it here.';
 }
 
-async function fetchMedia(href, title) {
-  setStatus('Downloading…');
+// Download a media file. Throws an Error whose message is written for the person using the app.
+async function fetchBytes(href, onProgress) {
   let res;
   try { res = await fetch(href, { mode: 'cors' }); }
-  catch (e) { setStatus(blockedMsg(), 'err'); return; }
-  if (!res.ok) { setStatus('The site answered ' + res.status + '. Check the link.', 'err'); return; }
+  catch (e) { throw new Error(blockedMsg()); }
+  if (!res.ok) throw new Error('The site answered ' + res.status + '. Check the link.');
   const ct = res.headers.get('content-type') || '';
-  if (/text\/html/i.test(ct)) { setStatus('That link is a web page, not a media file. Use a direct link to the mp3, mp4 or other file.', 'err'); return; }
+  if (/text\/html/i.test(ct)) throw new Error('That link is a web page, not a media file. Use a direct link to the mp3, mp4 or other file.');
   const total = +res.headers.get('content-length') || 0;
-  let ab;
-  if (res.body && res.body.getReader) {
-    const reader = res.body.getReader(), parts = [];
-    let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value); got += value.length;
-      setStatus('Downloading… ' + (total ? Math.round(100 * got / total) + '%' : (got / 1048576).toFixed(1) + ' MB'));
-    }
-    const u8 = new Uint8Array(got); let o = 0;
-    for (const p of parts) { u8.set(p, o); o += p.length; }
-    ab = u8.buffer;
-  } else ab = await res.arrayBuffer();
+  if (!(res.body && res.body.getReader)) return { ab: await res.arrayBuffer(), ct };
+  const reader = res.body.getReader(), parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value); got += value.length;
+    if (onProgress) onProgress(total ? Math.round(100 * got / total) + '%' : (got / 1048576).toFixed(1) + ' MB');
+  }
+  const u8 = new Uint8Array(got); let o = 0;
+  for (const p of parts) { u8.set(p, o); o += p.length; }
+  return { ab: u8.buffer, ct };
+}
+async function fetchMedia(href, title) {
+  setStatus('Downloading…');
+  let got;
+  try { got = await fetchBytes(href, (p) => setStatus('Downloading… ' + p)); }
+  catch (e) { setStatus(e.message, 'err'); return; }
   // Keep a copy of the bytes (decoding detaches the buffer) so the track can be saved to Songs.
-  const blob = new Blob([ab], { type: ct });
-  await loadArrayBuffer(ab, title, { blob, name: title, kind: 'link', url: href, mime: ct });
+  const blob = new Blob([got.ab], { type: got.ct });
+  await loadArrayBuffer(got.ab, title, { blob, name: title, kind: 'link', url: href, mime: got.ct });
 }
 
 const AUDIO_RE = /\.(mp3|ogg|oga|opus|flac|wav|m4a|mp4|aac|m4v|webm)$/i;
@@ -2115,6 +2119,8 @@ const API = {
     if (S.G && typeof ext.graph === 'function') ext.graph(S.ctx, S.G);
   },
   emit, ensureCtx, decode, useBuffer, loadArrayBuffer, loadFile, loadDemo, cleanTitle, setStatus, requestDraw, fmtTime, clamp, mod, inArtifact,
+  analyze, makeDemo, fetchBytes, makeLowpassPair, lowpassFreq, fadeParam, rampGain, sleep, yieldUI,
+  consts: { PREROLL, XFADE, FADE_IN, FADE_OUT },
   play, pause, seek, setRate, applyPreset, applyShift, toggleLoop, clearLoop, currentShift, audiblePos, posAt, dur, dryLat, outLat,
   beatIndexAtOrBefore, barPosOfBeat, getSettings, applySettings, applyGridEdit, regrid,
   rollStart, reverseStart, endSlip, brake, spinUp, spinback, setCue, clearCue, triggerCue,

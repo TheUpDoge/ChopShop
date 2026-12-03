@@ -137,7 +137,7 @@ window.H = {
     const hissOnly = await H.fx({ tapeOn: true, wow: 0, warmth: 0, hiss: 100 }, 2, () => 0);
     r.hissDb = H.bandDb(hissOnly.y, 44100, 1500, 6000);
     // crossfader full B = the input one beat later
-    const xb = await H.fx({ xfade: 1, lag: 1 }, 3, wn(9));
+    const xb = await H.fx({ xfade: 1, lag: 1, bSource: 'copy' }, 3, wn(9));
     r.xbLagMs = H.xcorrLag(xb.x, xb.y, Math.round((beat - 0.05) * 44100), Math.round((beat + 0.05) * 44100)) / 44100 * 1000; r.xbWantMs = beat * 1000;
     return r;
   });
@@ -219,10 +219,10 @@ window.H = {
     const pad = document.querySelector('.pad[data-act="cutb"]');
     pad.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7 }));
     await H.sleep(120);
-    out.cutBGain = S.G.fx.xB.gain.value;
+    out.cutBGain = S.G.fx.xB.gain.value; out.cutBA = S.G.fx.xA.gain.value;
     pad.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 }));
     await H.sleep(120);
-    out.cutBAfter = S.G.fx.xB.gain.value;
+    out.cutBAfter = S.G.fx.xB.gain.value; out.cutBAAfter = S.G.fx.xA.gain.value;
     out.late = E.late;
     return out;
   });
@@ -232,7 +232,8 @@ window.H = {
   check('Brake: tape stop ends where the slow-down puts it', pads.brakeStopped && Math.abs(pads.brakeErrMs) < 30, `${pads.brakeErrMs.toFixed(1)} ms off`);
   check('Tape start: ramps up then runs at speed', Math.abs(pads.spinUpRate - 1) < 0.03, `rate ${pads.spinUpRate.toFixed(3)}x`);
   check('Spinback: stops and rewinds onto a beat', pads.spinbackStopped && pads.spinbackBack > 0.2 && pads.spinbackOnBeat, `rewound ${pads.spinbackBack.toFixed(2)} s`);
-  check('Cut B pad: full B while held, back to A on release', pads.cutBGain > 0.95 && pads.cutBAfter < 0.05, `B gain ${pads.cutBGain.toFixed(2)} → ${pads.cutBAfter.toFixed(2)}`);
+  check('Cut B pad: B only while held, back to the crossfader position on release', pads.cutBGain > 0.95 && pads.cutBA < 0.05 && pads.cutBAAfter > 0.95,
+    `held: A ${pads.cutBA.toFixed(2)} B ${pads.cutBGain.toFixed(2)}; released: A ${pads.cutBAAfter.toFixed(2)} B ${pads.cutBAfter.toFixed(2)}`);
   check('Pads never made the scheduler miss a beat', pads.late === 0, `late=${pads.late}`);
 
   // glitch hunt with pads and effects on a pure sine

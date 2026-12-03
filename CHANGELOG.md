@@ -1,5 +1,33 @@
 # Changelog
 
+## v3 (2026-12-03): two turntables and a microphone
+
+### Deck B
+- A second turntable in Live mode. Load it from a file, from Songs, or from a direct link.
+- **Track** mode: vocals, a second song or a loop against Deck A. **Sync** matches tempo and starts
+  on A's next beat, bar line on bar line; a gentle phase lock keeps it there and it re-syncs on its
+  own if a chop on A moves the beat. Double- or half-tempo tracks lock to half-beats or every
+  other beat.
+- **Samples** mode: Deck B cut into eight slices on its beat grid, on pads S1–S8 (keys 5–8,
+  T Y U I), fired on Deck A's beat, one at a time.
+- **Copy of A** mode: the v2 two-copy chop, now living on Deck B.
+- Loop, own speed (50–150%) when not synced, pitch with key lock.
+
+### Mixer
+- The crossfader is now Deck A ↔ Deck B with a no-dip curve: both full in the middle (the new
+  default position), so Deck A alone sounds exactly as before. Cut curve for fast cuts.
+- Volume A and Volume B channel faders.
+
+### Mic
+- Mic on/off with a level meter, mic level, screwed voice (live pitch-down), echo and reverb
+  sends, talk-over ducking, headphones mode (no echo cancelling).
+- Needs https or localhost (the downloaded app works; the hosted preview can't use microphones).
+
+### Notes
+- Render is still Deck A plus effects; use Record for two-deck sets and the mic.
+- The mic tests use a test tone in place of a microphone; the browser's microphone prompt and a
+  real mic need a check on a device.
+
 ## v2 (2026-12-03)
 
 Built from Mitchel's request for a live DJ / producer mode and Nova's v2 work order.

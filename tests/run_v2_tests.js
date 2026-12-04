@@ -1,12 +1,12 @@
 // Chop Shop v2 tests: Live mode effects and pads, the Songs library, and the visualizer under
-// phone emulation with a throttled CPU. Serve the folder that contains chop-shop/, then:
-//   node chop-shop/tests/run_v2_tests.js http://localhost:8765/chop-shop/
+// phone emulation with a throttled CPU. Serve the repo folder, then:
+//   node tests/run_v2_tests.js http://localhost:8765/
 const { chromium, devices } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const BASE = process.argv[2] || 'http://localhost:8765/chop-shop/';
+const BASE = process.argv[2] || 'http://localhost:8765/';
 const OUT = path.join(__dirname, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 let failures = 0;

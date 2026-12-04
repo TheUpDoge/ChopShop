@@ -1,12 +1,12 @@
 // Chop Shop v3 tests: two turntables and a microphone.
-//   node tests/run_v3_tests.js http://localhost:8766/
+//   node tests/run_v3_tests.js http://localhost:8765/
 // The mic tests feed a test tone into the mic chain (no microphone or permission needed); the
 // browser's own microphone prompt and a real mic still need a check on a device.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const BASE = process.argv[2] || 'http://localhost:8766/';
+const BASE = process.argv[2] || 'http://localhost:8765/';
 const OUT = path.join(__dirname, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 let failures = 0;

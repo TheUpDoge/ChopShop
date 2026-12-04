@@ -1,4 +1,4 @@
-// Phone + desktop screenshots. Usage: node tests/screenshots.js http://localhost:8765/chop-shop/index.html <out-dir>
+// Phone + desktop screenshots. Usage: node tests/screenshots.js http://localhost:8765/index.html <out-dir>
 const { chromium } = require('playwright');
 const OUT = process.argv[3];
 (async () => {

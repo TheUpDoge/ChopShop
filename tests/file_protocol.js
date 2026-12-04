@@ -1,5 +1,5 @@
 // Opens index.html straight from disk (file://) and checks analysis, pitch engine, render and MP3 encoding.
-// Usage: node tests/file_protocol.js file:///path/to/chop-shop/index.html
+// Usage: node tests/file_protocol.js file:///path/to/ChopShop/index.html
 const { chromium } = require('playwright');
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });

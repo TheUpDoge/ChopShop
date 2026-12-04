@@ -18,7 +18,8 @@ Pick one:
    fonts without them.
 2. **Serve the folder** (needed only if a browser is strict about `file://`):
    ```sh
-   cd chop-shop
+   git clone https://github.com/TheUpDoge/ChopShop
+   cd ChopShop
    python3 -m http.server 8000
    # open http://localhost:8000
    ```
@@ -245,10 +246,10 @@ objective checks, not Houston ears.
 ```sh
 pip install numpy                 # test song generator
 python3 tests/make_test_song.py   # writes tests/assets/ (needs ffmpeg)
-python3 -m http.server 8765       # from the folder that contains chop-shop/
-node chop-shop/tests/run_tests.js http://localhost:8765/chop-shop/      # v1: engine, beats, pitch, splices, export
-node chop-shop/tests/run_v2_tests.js http://localhost:8765/chop-shop/   # v2: Live FX + pads, Songs, phone + visuals
-node chop-shop/tests/run_v3_tests.js http://localhost:8765/chop-shop/   # v3: Deck B sync, sample pads, mic chain
+python3 -m http.server 8765 --bind 127.0.0.1    # from the repo folder, in a second terminal
+node tests/run_tests.js http://localhost:8765/       # v1: engine, beats, pitch, splices, export
+node tests/run_v2_tests.js http://localhost:8765/    # v2: Live FX + pads, Songs, phone + visuals
+node tests/run_v3_tests.js http://localhost:8765/    # v3: Deck B sync, sample pads, mic chain
 ```
 
 Needs Node with Playwright and Chromium. Other scripts in `tests/`: `analyze_node.js` (beat

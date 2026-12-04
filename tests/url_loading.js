@@ -1,4 +1,4 @@
-// Loads links through the URL box. Usage: node tests/url_loading.js http://localhost:8765/chop-shop/index.html <url> [url...]
+// Loads links through the URL box. Usage: node tests/url_loading.js http://localhost:8765/index.html <url> [url...]
 const { chromium } = require('playwright');
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });

@@ -1,12 +1,12 @@
 // Chop Shop browser test suite. Serve the repo root over http, then:
-//   node tests/run_tests.js http://localhost:8765/chop-shop/
+//   node tests/run_tests.js http://localhost:8765/
 // Requires tests/assets (python3 tests/make_test_song.py) and Playwright.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const BASE = process.argv[2] || 'http://localhost:8765/chop-shop/';
+const BASE = process.argv[2] || 'http://localhost:8765/';
 const OUT = path.join(__dirname, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 const truth = JSON.parse(fs.readFileSync(path.join(__dirname, 'assets', 'truth.json'), 'utf8'));

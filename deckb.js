@@ -76,8 +76,13 @@ function pushHist(e) {
   while (B.hist.length > 2 && B.hist[1].ts < now - 4) B.hist.shift();
 }
 function posB(t) {
-  let p = B.pausePos;
-  for (let i = B.hist.length - 1; i >= 0; i--) if (B.hist[i].ts <= t) { const h = B.hist[i]; p = h.p0 + (t - h.t0) * h.r; break; }
+  // Use the entry that started most recently at or before t. Before the first one starts (Deck B
+  // is scheduled to come in on Deck A's next beat), extrapolate back from it rather than falling
+  // back to the paused position, which would throw off the phase lock.
+  let h = null;
+  for (const e of B.hist) if (e.ts <= t && (!h || e.ts >= h.ts)) h = e;
+  if (!h) for (const e of B.hist) if (!h || e.ts < h.ts) h = e;
+  let p = h ? h.p0 + (t - h.t0) * h.r : B.pausePos;
   if (B.loop && B.buffer) { const [a, b] = loopRange(); if (p >= b && b > a) p = a + mod(p - a, b - a); }
   return p;
 }
@@ -106,19 +111,37 @@ function killSrc(v, t, d) {
 function startAt(pos, t) {
   const r = targetRate(), lead = 0.02;
   const start = Math.max(0, pos - lead * r);
-  if (B.voice) killSrc(B.voice, t - (pos - start) / r, 0.012);
-  const v = makeSrc(start, t - (pos - start) / r, r, (pos - start) / r || 0.01);
+  if (B.voice && !B.voice.dead && B.voice.tStart > S.ctx.currentTime + 0.005) {
+    // still waiting to come in: cancel it outright (it hasn't made a sound yet)
+    B.voice.dead = true;
+    try { B.voice.src.stop(); } catch (e) { /* not started */ }
+  } else if (B.voice) killSrc(B.voice, t - (pos - start) / r, 0.012);
+  const tStart = t - (pos - start) / r;
+  const v = makeSrc(start, tStart, r, (pos - start) / r || 0.01);
   B.voice = v;
+  v.tStart = tStart;
   v.src.onended = () => {
     if (B.voice === v && !v.dead) { B.voice = null; B.playing = false; B.pausePos = 0; B.hist = []; render(); }
   };
-  pushHist({ ts: t - (pos - start) / r, t0: t, p0: pos, r });
+  v.h = { ts: tStart, t0: t, p0: pos, r };
+  // Anything scheduled to happen from tStart on belonged to a start that this one replaces (such as
+  // a cancelled entry that was still waiting for Deck A's beat). Leaving it would throw posB off.
+  B.hist = B.hist.filter((e) => e.ts < tStart);
+  pushHist(v.h);
   B.rate = r;
   updateFilter(r);
 }
 function setRateB(r) {
   if (!B.voice || B.voice.dead) return;
   const now = S.ctx.currentTime, t = now + 0.01;
+  if (B.voice.tStart > t) {
+    // Not started yet: start it at the new rate, still landing on the same beat.
+    try { B.voice.src.playbackRate.setValueAtTime(r, B.voice.tStart); } catch (e) { B.voice.src.playbackRate.value = r; }
+    B.voice.h.r = r;
+    B.rate = r;
+    updateFilter(r);
+    return;
+  }
   const p = posB(t);
   B.voice.src.playbackRate.setValueAtTime(r, t);
   pushHist({ ts: t, t0: t, p0: p, r });
@@ -190,6 +213,7 @@ function pll() {
   if (!B.playing || !syncReady() || !S.playing || CS.E.braking || B.mode === 'copy' || !S.beats) return;
   const now = S.ctx.currentTime;
   if (now < B.resyncAt) return;
+  if (B.voice && now < B.voice.tStart + 0.1) return;   // let it start before measuring
   const t = now + 0.05;
   const pA = CS.posAt(t), iA = CS.beatIndexAtOrBefore(pA), phA = (pA - S.beats[iA]) / lenAt(S.beats, iA, S.bpm);
   const pB = posB(t), iB = idxB(pB), phB = (pB - B.beats[iB]) / lenAt(B.beats, iB, B.bpm);
@@ -296,7 +320,7 @@ async function loadB(src, title, opts) {
 async function loadFromSongs(id) {
   const Lib = window.ChopShopLibrary;
   if (!Lib) return;
-  if (id === 'builtin:demo') { CS.ensureCtx(); const buf = await CS.makeDemo(S.ctx.sampleRate); return loadB(null, 'Demo beat', { buffer: buf }); }
+  if (id === 'builtin:demo') return loadB(null, 'Demo beat', { buffer: await CS.demoBuffer() });
   const d = await Lib.getSongData(id);
   if (!d) { setStatus("That song couldn't be opened.", 'err'); return; }
   return loadB(d.bytes, d.meta.name, { analysis: d.analysis });
@@ -335,33 +359,43 @@ function render() {
   $('bPage').textContent = 'Slices ' + (B.page * 8 + 1) + '–' + (B.page * 8 + 8);
   draw();
 }
+let COL = null;
+function colors() {
+  if (COL) return COL;
+  const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue('--' + k).trim();
+  COL = { well: v('well'), deep: v('lean-deep'), lean: v('lean'), hi: v('lean-hi'), fg: v('fg') };
+  return COL;
+}
 function draw() {
   if (!canvas || !B.G) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.max(1, Math.round(canvas.clientWidth * dpr)), H = Math.max(1, Math.round(canvas.clientHeight * dpr));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-  const g = cx2, cs = getComputedStyle(document.documentElement);
-  g.fillStyle = cs.getPropertyValue('--well').trim(); g.fillRect(0, 0, W, H);
+  const g = cx2, C = colors();
+  g.fillStyle = C.well; g.fillRect(0, 0, W, H);
   if (!B.buffer) return;
   const D = B.buffer.duration, pk = B.an.deckPeak, n = pk.length, pos = audibleB(), px = pos / D * W;
-  if (B.loop) { const [a, b] = loopRange(); g.fillStyle = cs.getPropertyValue('--lean-deep').trim(); g.globalAlpha = 0.5; g.fillRect(a / D * W, 0, (b - a) / D * W, H); g.globalAlpha = 1; }
+  if (B.loop) { const [a, b] = loopRange(); g.fillStyle = C.deep; g.globalAlpha = 0.5; g.fillRect(a / D * W, 0, (b - a) / D * W, H); g.globalAlpha = 1; }
   if (B.mode === 'samples') {
-    g.fillStyle = cs.getPropertyValue('--lean').trim(); g.globalAlpha = 0.2;
+    g.fillStyle = C.lean; g.globalAlpha = 0.2;
     for (let k = 0; k < 8; k++) { const sb = sliceBounds(k); if (sb && k % 2 === 0) g.fillRect(sb[0] / D * W, 0, (sb[1] - sb[0]) / D * W, H); }
     g.globalAlpha = 1;
   }
-  const hi = cs.getPropertyValue('--lean-hi').trim(), lo = cs.getPropertyValue('--lean-deep').trim(), mid = H / 2;
+  const hi = C.hi, lo = C.deep, mid = H / 2;
   for (let x = 0; x < W; x++) {
     const a = Math.floor(x * n / W), b = Math.max(a + 1, Math.floor((x + 1) * n / W));
     let m = 0; for (let i = a; i < b; i++) if (pk[i] > m) m = pk[i];
     const h = Math.max(1, Math.pow(m, 0.8) * (mid - 2));
     g.fillStyle = x < px ? hi : lo; g.fillRect(x, mid - h, 1, 2 * h);
   }
-  g.fillStyle = cs.getPropertyValue('--fg').trim(); g.fillRect(Math.round(px) - 1, 0, 2, H);
+  g.fillStyle = C.fg; g.fillRect(Math.round(px) - 1, 0, 2, H);
   $('bTime').textContent = CS.fmtTime(pos) + ' / ' + CS.fmtTime(D);
 }
-function frame() {
+let lastDraw = 0;
+const gap = window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 1000 / 30 : 1000 / 60;
+function frame(ts) {
   requestAnimationFrame(frame);
-  if (B.playing && !document.hidden && canvas && canvas.offsetParent !== null) draw();
+  if (ts - lastDraw < gap - 1) return;
+  if (B.playing && !document.hidden && canvas && canvas.offsetParent !== null) { lastDraw = ts; draw(); }
 }
 function refreshSongs() {
   const sel = $('bSong'), Lib = window.ChopShopLibrary;
@@ -390,7 +424,12 @@ CS.register({
   tempo() {
     if (!B.buffer) return;
     chooseK();
-    if (B.playing && syncReady()) { setRateB(targetRate()); applyShiftB(); }
+    if (B.playing && syncReady()) {
+      // Waiting to come in on Deck A's next beat? That beat just moved, so work the entry out again.
+      if (B.voice && B.voice.tStart > S.ctx.currentTime + 0.01) resync();
+      else setRateB(targetRate());
+      applyShiftB();
+    }
     render();
   },
   state() { if (S.playing && B.playing && syncReady()) setTimeout(resync, 60); },

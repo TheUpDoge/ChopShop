@@ -524,7 +524,11 @@ function setRate(r) {
   }
   applyShift();
   updateSpeedUI();
+  retimeVoice(r);
+  // After Deck A's own timing is updated, so listeners (Deck B's sync) read where A really is.
   emit('tempo');
+}
+function retimeVoice(r) {
   if (!S.playing || !E.cur || E.braking) return;
   const now = S.ctx.currentTime, v = E.cur;
   if (v.tStart > now + 0.002) {
@@ -1309,11 +1313,13 @@ async function loadUrl(raw) {
 }
 
 // ------------------------------------------------------------------ demo beat
+// The demo is rendered one bar at a time: one big render keeps every note's nodes alive for the
+// whole minute and took about 10 s; twenty small renders take a fraction of that.
 async function makeDemo(sr) {
-  const bpm = 90, beat = 60 / bpm, bar = 4 * beat, bars = 20, D = bars * bar + 1.5;
-  const oc = new OfflineAudioContext(2, Math.ceil(D * sr), sr);
-  const out = oc.createGain(); out.gain.value = 0.8; out.connect(oc.destination);
-  const noise = oc.createBuffer(1, sr, sr);
+  const bpm = 90, beat = 60 / bpm, bar = 4 * beat, bars = 20, D = bars * bar + 1.5, TAIL = 1.2;
+  const mkBuf = (ch, n) => (typeof AudioBuffer === 'function' ? new AudioBuffer({ numberOfChannels: ch, length: n, sampleRate: sr }) : new OfflineAudioContext(ch, n, sr).createBuffer(ch, n, sr));
+  let oc = null, out = null;   // the current bar's render
+  const noise = mkBuf(1, sr);
   { const d = noise.getChannelData(0); let s = 12345; for (let i = 0; i < d.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = s / 0x3fffffff - 1; } }
   const env = (g, t, a, peak, dec) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0008, t + a + dec); };
   const kickAt = (t) => {
@@ -1367,8 +1373,11 @@ async function makeDemo(sr) {
     o.start(t); o.stop(t + len + 0.05); lfo.start(t); lfo.stop(t + len + 0.05);
   };
   const melody = [[0, 72, 0.9], [1, 70, 0.4], [1.5, 68, 0.4], [2, 67, 1.6], [4, 68, 0.9], [5, 67, 0.4], [5.5, 65, 0.4], [6, 63, 1.8], [8, 65, 0.9], [9, 67, 0.9], [10, 68, 0.9], [11, 70, 0.9], [12, 72, 1.4], [14, 67, 1.8]];
+  const renders = [];
   for (let b = 0; b < bars; b++) {
-    const t0 = b * bar, ch = b % 4, full = b >= 2 && b < 18;
+    oc = new OfflineAudioContext(2, Math.ceil((bar + TAIL) * sr), sr);
+    out = oc.createGain(); out.gain.value = 0.8; out.connect(oc.destination);
+    const t0 = 0, ch = b % 4, full = b >= 2 && b < 18;
     for (const n of chords[ch]) keyAt(t0, n + 12, bar * 0.95, b >= 18 ? 0.6 : 1);
     for (let e = 0; e < 8; e++) { const sw = e % 2 ? beat * 0.08 : 0; if (b >= 1 && b < 19) hatAt(t0 + e * beat / 2 + sw, e % 2 ? 0.6 : 1); }
     if (full) {
@@ -1380,8 +1389,26 @@ async function makeDemo(sr) {
       const phraseBar = (b - 6) % 4;
       for (const [beatPos, midi, len] of melody) if (Math.floor(beatPos / 4) === phraseBar) voiceAt(t0 + (beatPos % 4) * beat, midi, len * beat);
     }
+    renders.push(oc.startRendering());
   }
-  return oc.startRendering();
+  const parts = await Promise.all(renders);
+  const total = Math.ceil(D * sr), mix = mkBuf(2, total);
+  parts.forEach((part, b) => {
+    const off = Math.round(b * bar * sr);
+    for (let c = 0; c < 2; c++) {
+      const src = part.getChannelData(c), dst = mix.getChannelData(c), n = Math.min(src.length, total - off);
+      for (let i = 0; i < n; i++) dst[off + i] += src[i];
+    }
+  });
+  return mix;
+}
+// The demo buffer and its analysis are kept once made, so reopening the demo (on either deck,
+// or when the queue or Play next reaches it) is instant.
+let demoCache = null;
+function demoBuffer() {
+  ensureCtx();
+  if (!demoCache) demoCache = { buffer: makeDemo(S.ctx.sampleRate), analysis: null };
+  return demoCache.buffer;
 }
 
 // ------------------------------------------------------------------ drawing
@@ -1400,7 +1427,7 @@ function readColors() {
 }
 function hexRgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function sizeCanvas(c) {
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; }
   return false;
@@ -1495,11 +1522,17 @@ function drawOverview(pos) {
   g.fillStyle = COL.fg; g.fillRect(Math.round(px) - Math.round(dpr), 0, Math.max(2, Math.round(2 * dpr)), H);
 }
 
-let lastFlashIdx = 0;
-function frame() {
+let lastFlashIdx = 0, lastDeckDraw = 0;
+// Phones (coarse pointer) redraw the deck at 30 fps to save battery; desktops at full rate.
+const deckGap = window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 1000 / 30 : 0;
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (document.hidden) return;
   const resized = sizeCanvas(deckCanvas) | sizeCanvas(overCanvas);
   if (resized) overviewCache = null;
+  if (!resized && !drawPending && ts - lastDeckDraw < deckGap - 1) return;
   if (S.playing || drawPending || resized) {
+    lastDeckDraw = ts;
     drawPending = false;
     const pos = audiblePos();
     drawDeck(pos);
@@ -1517,7 +1550,6 @@ function frame() {
       }
     }
   }
-  requestAnimationFrame(frame);
 }
 
 // ------------------------------------------------------------------ UI state
@@ -1714,11 +1746,44 @@ function exportName(kind) {
   const tag = kind === 'rec' ? 'Chopped and Screwed (live)' : 'Chopped and Screwed';
   return base + ' - ' + tag + '.' + S.fmt;
 }
+// Look-ahead peak limiter for exports: keeps every sample under the ceiling without turning the
+// whole track down (loud masters overshoot after slowing, filtering and crossfading), the same job
+// the live limiter does while you listen. Only touches the moments that would clip.
+async function limitPeaks(chs, sr, ceiling) {
+  const n = chs[0].length, look = Math.max(1, Math.round(0.005 * sr)), rel = Math.exp(-1 / (0.08 * sr));
+  const need = new Float32Array(n);
+  let over = false;
+  await sliced(n, 1 << 18, (a, b) => {
+    for (let i = a; i < b; i++) {
+      let m = 0;
+      for (const ch of chs) { const v = ch[i] < 0 ? -ch[i] : ch[i]; if (v > m) m = v; }
+      need[i] = m > ceiling ? ceiling / m : 1;
+      if (m > ceiling) over = true;
+    }
+  });
+  if (!over) return false;
+  // gain = minimum of what the next `look` samples need (sliding-window minimum), released slowly
+  const dq = new Int32Array(n), gain = new Float32Array(n);
+  let head = 0, tail = 0;
+  for (let j = 0; j < Math.min(n, look); j++) { while (tail > head && need[dq[tail - 1]] >= need[j]) tail--; dq[tail++] = j; }
+  let g = 1;
+  await sliced(n, 1 << 18, (a, b) => {
+    for (let i = a; i < b; i++) {
+      const j = i + look;
+      if (j < n) { while (tail > head && need[dq[tail - 1]] >= need[j]) tail--; dq[tail++] = j; }
+      while (dq[head] < i) head++;
+      const target = need[dq[head]];
+      g = target < g ? target : target - (target - g) * rel;
+      gain[i] = g;
+    }
+  });
+  // attack: ramp down over the look-ahead so the gain change itself never clicks
+  for (let i = n - 2; i >= 0; i--) { const lim = gain[i + 1] + (1 - gain[i + 1]) / look; if (gain[i] > lim) gain[i] = lim; }
+  for (const ch of chs) await sliced(n, 1 << 18, (a, b) => { for (let i = a; i < b; i++) ch[i] *= gain[i]; });
+  return true;
+}
 async function finishExport(chs, sr, kind) {
-  // Peak-normalise only if the render would clip.
-  let peak = 0;
-  for (const ch of chs) await sliced(ch.length, 1 << 18, (a, b) => { for (let i = a; i < b; i++) { const v = ch[i] < 0 ? -ch[i] : ch[i]; if (v > peak) peak = v; } });
-  if (peak > 0.989) { const g = 0.97 / peak; for (const ch of chs) await sliced(ch.length, 1 << 18, (a, b) => { for (let i = a; i < b; i++) ch[i] *= g; }); }
+  await limitPeaks(chs, sr, 0.97);   // about −0.3 dBFS
   setStatus(S.fmt === 'mp3' ? 'Encoding MP3…' : 'Writing WAV…');
   const blob = S.fmt === 'mp3' ? await encodeMp3(chs, sr, (p) => setProgress(0.75 + 0.25 * p)) : await encodeWav(chs, sr);
   const name = exportName(kind);
@@ -1806,6 +1871,7 @@ async function renderOffline(onProg) {
     const f = Math.min(n, Math.round(0.5 * sr));
     for (const ch of chs) for (let i = 0; i < f; i++) ch[n - f + i] *= 1 - i / f;
   }
+  S.lastPlan = segs;
   return { chs, sr, segs };
 }
 
@@ -2067,7 +2133,7 @@ function bind() {
   // Keyboard
   window.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' && e.target.type !== 'range') return;
+    if ((tag === 'INPUT' && e.target.type !== 'range') || tag === 'SELECT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === ' ' && tag !== 'BUTTON') { e.preventDefault(); S.playing ? pause() : play(); }
@@ -2083,6 +2149,7 @@ function bind() {
     }
   });
   window.addEventListener('keyup', (e) => { if (e.key.toLowerCase() === 'c') chopUp(); });
+  window.addEventListener('blur', chopUp);
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) requestDraw(); });
   window.addEventListener('resize', requestDraw);
@@ -2100,6 +2167,8 @@ async function boot() {
     if (typeof x.initialLoad !== 'function' || restored) continue;
     try { restored = !!(await x.initialLoad()); } catch (e) { console.warn('Restore failed', e); }
   }
+  const preload = () => { wasmMp3().catch(() => {}); };
+  if (window.requestIdleCallback) requestIdleCallback(preload, { timeout: 4000 }); else setTimeout(preload, 2000);
   if (restored || S.buffer) return;
   try { await loadDemo(); } catch (e) {
     console.warn('Demo failed', e);
@@ -2107,24 +2176,26 @@ async function boot() {
   }
 }
 async function loadDemo() {
-  ensureCtx();
-  const demo = await makeDemo(S.ctx.sampleRate);
-  return useBuffer(demo, 'Demo beat · built in', true, { songId: 'builtin:demo' });
+  const demo = await demoBuffer();
+  const ok = await useBuffer(demo, 'Demo beat · built in', true, { songId: 'builtin:demo', analysis: demoCache.analysis || undefined });
+  if (ok && S.buffer === demo && !demoCache.analysis) demoCache.analysis = S.an;
+  return ok;
 }
 
 // Core API for the extension files and the headless test suite.
+const VERSION = '4.0.0';
 const API = {
-  S, E, register(ext) {
+  VERSION, S, E, register(ext) {
     EXT.push(ext);
     if (S.G && typeof ext.graph === 'function') ext.graph(S.ctx, S.G);
   },
   emit, ensureCtx, decode, useBuffer, loadArrayBuffer, loadFile, loadDemo, cleanTitle, setStatus, requestDraw, fmtTime, clamp, mod, inArtifact,
-  analyze, makeDemo, fetchBytes, makeLowpassPair, lowpassFreq, fadeParam, rampGain, sleep, yieldUI,
+  analyze, makeDemo, demoBuffer, fetchBytes, makeLowpassPair, lowpassFreq, fadeParam, rampGain, sleep, yieldUI,
   consts: { PREROLL, XFADE, FADE_IN, FADE_OUT },
   play, pause, seek, setRate, applyPreset, applyShift, toggleLoop, clearLoop, currentShift, audiblePos, posAt, dur, dryLat, outLat,
   beatIndexAtOrBefore, barPosOfBeat, getSettings, applySettings, applyGridEdit, regrid,
   rollStart, reverseStart, endSlip, brake, spinUp, spinback, setCue, clearCue, triggerCue,
-  buildGrid, spliceMatch, renderOffline, simulatePlan, encodeWav, encodeMp3, makeZip,
+  buildGrid, spliceMatch, renderOffline, simulatePlan, encodeWav, encodeMp3, makeZip, limitPeaks,
   chop: () => { if (E.st) E.st.manual++; tick(); }, setPitch: (p) => { S.pitch = p; applyShift(); }, setKeyLock: (v) => { S.keyLock = v; applyShift(); },
 };
 window.ChopShop = API;

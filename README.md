@@ -5,31 +5,38 @@ the beat, and export the tape. Chopped up, not slopped up.
 
 Everything runs on your device. No server, no uploads, no account.
 
-**New in v3: two turntables and a microphone.** Deck B plays vocals, samples or another song,
-beat-synced to Deck A, mixed in with a real crossfader, and the mic lets you talk or rap over the
-mix. v2 added the Songs library, the visualizer and Live mode. See [CHANGELOG.md](CHANGELOG.md).
+**Version 4.0.0, the production release.** It adds a user-managed queue and fixes everything
+the bug sweep turned up. v3 added two turntables and a microphone; v2 added the Songs library, the
+visualizer and Live mode. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Run it
 
 Pick one:
 
-1. **Double-click `index.html`.** It works straight from disk and offline. All the audio code
-   is in this folder. Only the fonts come from Google Fonts, and the page falls back to system
-   fonts without them.
-2. **Serve the folder** (needed only if a browser is strict about `file://`):
+1. **Double-click `index.html`.** It works straight from disk with no internet at all: every
+   bit of audio code is in this folder. Only the fonts come from Google Fonts; without a
+   connection the page uses system fonts.
+2. **Serve it on your computer.** You need this for the microphone, which browsers allow only on
+   `localhost` or `https`:
    ```sh
    git clone https://github.com/TheUpDoge/ChopShop
    cd ChopShop
-   python3 -m http.server 8000
+   npm run serve          # or: python3 -m http.server 8000
    # open http://localhost:8000
    ```
+   Once the page has loaded it keeps working if the connection drops: playback, chops, Songs,
+   Live mode, and MP3 and WAV export (the MP3 encoder is preloaded in the background). Reloading
+   the page needs the server again.
 3. **Use the hosted copy** (link in the hand-off notes). It works the same, except that it
-   can't fetch links from other websites, and saved files come wrapped in a `.zip` (the host only
-   allows certain file types).
+   can't fetch links from other websites or use the microphone, and saved files come wrapped in
+   a `.zip` (the host only allows certain file types).
 
-Tested in Chromium on desktop. It uses only standard Web Audio, so current Chrome, Edge,
-Firefox and Safari should work, but it hasn't been tried on a real phone yet. The pitch slider
-needs AudioWorklet; without it, speed and chops still work.
+**Browsers.** The target is desktop **Chrome and Edge**; the test suite runs in Chromium, the
+engine both are built on. **Firefox and Safari are not tested.** Export doesn't depend on the
+browser (WAV and MP3 files are written by Chop Shop's own JavaScript), but playback, the pitch
+engine and decoding of some formats (m4a and mp4 in Firefox depend on the operating system)
+haven't been checked there. It hasn't been tried on a real phone yet. The pitch slider needs
+AudioWorklet; without it, speed and chops still work.
 
 ## Load a track
 
@@ -43,7 +50,7 @@ needs AudioWorklet; without it, speed and chops still work.
     doesn't, save the file and drop it in.
 - **YouTube links aren't supported.** YouTube has no download API, and the tools that rip from
   it break often and sit in a legal gray area. Save the audio as a file first. (A desktop build
-  with yt-dlp is a possible v2.)
+  with yt-dlp is a possible future version.)
 
 When a track loads, Chop Shop finds the tempo, the beat grid and the bar lines. The BPM box
 (top right) shows the tempo after your speed setting.
@@ -59,8 +66,26 @@ The Songs list keeps your tracks on this device so they are there every time you
 - **Each song remembers its settings**: speed, pitch, octave, key lock, chop length, autochop
   and style, grid fixes (½×, 2×, Shift) and Live-mode hot cues. Change anything and it is saved
   for that song automatically.
-- **Play next when a song ends**: turn it on and the next song in the list loads and plays.
 - Chop Shop reopens on the last song you played.
+
+## Queue
+
+The queue lines up what plays next on the main deck (Deck A). It sits under the Songs list.
+
+- **+** on any song adds it to the end of the queue. You can queue the same song twice.
+- **▲ ▼** move a song up or down; on a computer you can also drag songs into order.
+  **✕** removes one song. **Clear** empties the queue.
+- **Now playing** and **Next up** are always shown, so you know what happens when the song
+  ends.
+- When a song ends, the first song in the queue loads and plays, with its own saved settings
+  (speed, pitch, chops, grid fixes, hot cues). If a queued song can't be opened, it's skipped.
+- **When the queue is empty, play next song** (on by default): playback carries on through the
+  Songs list in order and wraps back to the top, so it never stops on its own. Turn it off and
+  playback stops after the current song once the queue is empty. Next up says so ahead of time.
+- The queue is saved with your Songs and is still there after a reload. Deleting a song also
+  takes it out of the queue.
+- **Deck B is never touched by the queue.** It stays free for live mixing, and it keeps playing
+  while the main deck moves to the next song.
 - Built in: the demo beat. No copyrighted audio ships with the app; songs you add are your own
   files and stay on your device. Clearing the browser's site data clears the library.
 
@@ -237,22 +262,48 @@ v3 additions:
 - mic chain (fed a test tone, since headless tests have no microphone): correct level, screwed
   voice −4 st within 1.5 cents, ducking dips the music to 0.35 and brings it back, echo send
 
-Still not done: the real-track and real-phone tests from the work orders, Mitchel's Suno song
-"End of the Day" (V2) on an actual phone. Load it and judge it by ear. The tests above are
-objective checks, not Houston ears.
+v4 additions:
+
+- queue: add, ▲ ▼ and drag reorder, remove, clear, kept across a reload; plays in order, then
+  Play next carries on and wraps round; queued songs start at their own saved speed; Deck B keeps
+  playing through song changes; with Play next off it stops and says so
+- exports through the Render button, decoded by ffmpeg: the right length, peak at the −0.3 dBFS
+  ceiling, nothing clipped, MP3 matches WAV (r = 1.0000), splices smoother than the music's
+  own top 0.1% of sharp moments. This was checked on the test song, on a real recording (a
+  house loop from the pygame project's example sounds, used only for testing), and on a Live
+  render with bass boost and a resonant filter.
+- offline: with the connection cut after loading, play, render, MP3 and WAV export all work;
+  straight from disk with every network request blocked, it renders and exports with no errors
+- every way in: the file picker with mp3, mp4, wav, m4a, ogg and flac, drag and drop, direct
+  links, and the YouTube message
+- keyboard shortcuts, and a 30-second monkey test of random taps, pads and sliders with both
+  decks playing: no console errors, still plays
+
+Still not done: the real-phone test from the work orders, with Mitchel's Suno song "End of the
+Day" (V2). Load it and judge it by ear. The tests above are objective checks, not Houston ears.
 
 ## Tests
 
 ```sh
-pip install numpy                 # test song generator
-python3 tests/make_test_song.py   # writes tests/assets/ (needs ffmpeg)
-python3 -m http.server 8765 --bind 127.0.0.1    # from the repo folder, in a second terminal
-node tests/run_tests.js http://localhost:8765/       # v1: engine, beats, pitch, splices, export
-node tests/run_v2_tests.js http://localhost:8765/    # v2: Live FX + pads, Songs, phone + visuals
-node tests/run_v3_tests.js http://localhost:8765/    # v3: Deck B sync, sample pads, mic chain
+npm install                      # Playwright
+npx playwright install chromium  # the browser the tests drive
+pip install numpy                # for the test song generator (also needs ffmpeg)
+npm test                         # all four suites, about 15 minutes
+npm run test:quick               # just v3 + v4, about 4 minutes
 ```
 
-Needs Node with Playwright and Chromium. Other scripts in `tests/`: `analyze_node.js` (beat
+`npm test` starts its own local server, makes the test audio in `tests/assets/` the first time
+(python3, numpy and ffmpeg), then runs:
+
+| Suite | Covers |
+|---|---|
+| `tests/run_tests.js` | v1: engine, beat tracking, pitch, splices, export, live scheduling |
+| `tests/run_v2_tests.js` | v2: Live FX and pads, Songs, phone emulation with the visualizer |
+| `tests/run_v3_tests.js` | v3: Deck B sync, sample pads, mic chain |
+| `tests/run_v4_tests.js` | v4: the queue, the bug fixes, offline use, every input, keys, monkey test, export checks |
+
+The real-recording export check runs only if `tests/assets/real_house.mp3` exists. It isn't
+included or generated; drop in any song you're allowed to use under that name. Other scripts in `tests/`: `analyze_node.js` (beat
 tracker on a WAV, no browser), `file_protocol.js`, `url_loading.js`, `bench_shifter.js`,
 `screenshots.js`.
 
@@ -264,10 +315,12 @@ app.js          audio engine, beat tracking, chops, performance moves, UI, expor
 live.js         Live mode: pads, crossfader and channel faders, EQ, filter, echo, reverb, gray tape
 deckb.js        Deck B: second turntable (track, sample pads, copy of A), sync and phase lock
 mic.js          microphone: level, screwed voice, echo/reverb sends, talk-over ducking
-library.js      Songs library (IndexedDB), per-song settings, queue
+library.js      Songs library and queue (IndexedDB), per-song settings
 viz.js          visualizer and animated background
 vendor/         Signalsmith Stretch, WASM LAME encoder, lamejs fallback (see vendor/README.md)
-tests/          test song generator and browser test suite
+tools/serve.js  local server (npm run serve; also used by npm test)
+tests/          test song generator and browser test suites
+package.json    version, npm run serve, npm test
 ```
 
 ## Notes and limits
@@ -277,6 +330,10 @@ tests/          test song generator and browser test suite
 - Very long files use a lot of memory: a 10-minute track is held in memory as raw audio.
 - Record skips the time while playback is paused.
 - In the hosted copy, Songs are stored in that browser only, like any website's saved data.
+- The microphone needs `localhost` or `https` (see Run it).
+- Exports go through a look-ahead limiter with a −0.3 dBFS ceiling. Most renders never touch
+  it; a Live mix with heavy bass boost or resonance gets its peaks held down instead of the whole
+  track being turned down.
 
 ## Credits
 

@@ -126,8 +126,29 @@ window.H = {
   const abs = sync.d.map(Math.abs).sort((a, b) => a - b);
   const pct = (p) => abs[Math.min(abs.length - 1, Math.floor(abs.length * p))];
   const misses = abs.filter((v) => v > 15).length;
+  if (process.env.SYNC_DEBUG) console.log('offsets (ms, in order):', sync.d.map((v) => v.toFixed(1)).join(' '));
   check('Deck B synced to Deck A: every B beat lands on an A beat (recorded output)', sync.nB > 15 && pct(0.5) < 2 && pct(0.9) < 4 && misses <= 2,
     `${sync.nB} B beats, |offset| median ${pct(0.5).toFixed(1)} ms, 90% ${pct(0.9).toFixed(1)} ms, ${misses} off by >15 ms (through a speed change, a 1-beat chop and a ½-beat chop)`);
+
+  // ---------------------------------------------------------------- regression: Deck B position before its aligned start
+  const pend = await page.evaluate(async () => {
+    const cs = window.ChopShop, S = cs.S, D = window.ChopShopDeckB;
+    cs.setRate(0.7); await cs.play(4); await H.sleep(400);
+    D.pauseB(); D.B.pausePos = 3; D.B.sync = true; D.setMode('track');
+    await D.playB();                                    // starts on A's next beat: not playing yet
+    const v0 = D.B.voice, now = S.ctx.currentTime, pending = v0.tStart > now + 0.01;
+    cs.setRate(0.72);                                   // a tempo change while it waits: entry is worked out again
+    const v = D.B.voice, h = v.h, t1 = S.ctx.currentTime, stillPending = v.tStart > t1 + 0.01;
+    const atStart = D.posB(v.tStart), expect = h.p0 + (v.tStart - h.t0) * h.r;
+    const before = D.posB(t1), stale = D.B.hist.includes(v0.h) && v0 !== v;
+    await H.sleep(2500);
+    const err = Math.abs(D.B.lastErr);
+    cs.pause(); D.pauseB(); cs.setRate(0.7);
+    return { pending, stillPending, startOk: Math.abs(atStart - expect) < 1e-6, beforeOk: before < atStart, stale, err };
+  });
+  check('Deck B: position is right before its synced start, even through a tempo change (phase lock stays locked)',
+    pend.pending && pend.stillPending && pend.startOk && pend.beforeOk && !pend.stale && pend.err < 0.01,
+    `phase error after start ${(pend.err * 100).toFixed(2)}% of a beat` + (pend.stale ? ', cancelled entry left in history' : '') + (pend.startOk && pend.beforeOk ? '' : ', position before start is off'));
 
   // ---------------------------------------------------------------- samples: slices land on A's beat
   const smp = await page.evaluate(async () => {

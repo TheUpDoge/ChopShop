@@ -23,7 +23,7 @@ Pick one:
    python3 -m http.server 8000
    # open http://localhost:8000
    ```
-3. **Use the hosted copy** (link in the hand-off notes). It works the same, except that it
+3. **Hosted copy: private test build.** It works the same, except that it
    can't fetch links from other websites, and saved files come wrapped in a `.zip` (the host only
    allows certain file types).
 

@@ -297,8 +297,8 @@ works like Chop Shop in Edge. Your audio never leaves your PC, and it runs with 
 
 **How it differs from the browser:**
 - Songs saved in the desktop app are kept apart from Songs saved in your browser.
-- Exports go wherever WebView2 puts downloads, normally your Downloads folder. A proper Save
-  dialog is a planned next step.
+- **Save** opens the Windows Save dialog, so you choose where the MP3 or WAV goes. The status line
+  says where it went.
 - The microphone asks for permission the first time, like a browser does.
 - It hasn't been tried on a Windows PC yet. The tests check the packaged app in Chromium, the
   engine WebView2 is built on.
@@ -325,8 +325,10 @@ the `.exe` without installing, copy the DLL from the same folder. A build made o
 need it.
 
 **How it's put together:**
-- `src-tauri/` is the Tauri shell. The Rust side is only the window for now, and it grows only
-  where the desktop needs it.
+- `src-tauri/` is the Tauri shell. The Rust side does one job so far: when you press Save, the
+  page hands the finished file to Rust, which shows the Save dialog and writes the file. WebView2
+  saves downloads with no prompt, so the browser's way of saving doesn't work there. Rust only
+  grows where the desktop needs it.
 - Before each build, `tools/stage-web.js` copies the web app into `src-tauri/web/`, so the `.exe`
   holds exactly the app and nothing else.
 - The version comes from `package.json`.

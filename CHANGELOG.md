@@ -12,7 +12,11 @@
 - **Tests.** `tests/run_desktop_tests.js` checks that the packaged copy is complete and
   byte-for-byte the web app, that the Tauri config agrees with `package.json`, and that the copy
   runs online and with no network.
-- **Rust.** The backend is only the window for now.
+- **Save on the desktop.** Save opens the Windows Save dialog and writes the file, through a
+  Rust command (`save_export`). Before this, pressing Save in the desktop app gave no prompt (it
+  said "Saved", but WebView2 saved the download silently).
+- **Drag-and-drop on the desktop.** Tauri's own drag-and-drop handler is off, so dropping a file
+  onto the app and dragging songs to reorder the queue work as in the browser.
 
 ## v4.0.0 (2026-12-05): production release
 

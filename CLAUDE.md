@@ -35,8 +35,14 @@ There's no build step and no dependencies to install for the app itself.
 
 - **Layout.** `src-tauri/` is the Tauri shell (Rust); `tools/stage-web.js` copies the web app
   into `src-tauri/web/` (gitignored) before each build.
-- **Frontend.** Don't change the web app for the desktop. If the desktop needs something, add it
-  on the Rust side and keep the browser and `file://` versions working.
+- **Frontend.** Keep desktop-only code in the web app behind a `window.__TAURI__` check, so the
+  browser and `file://` versions behave exactly as before. Do the work on the Rust side
+  (`src-tauri/src/main.rs`). Example: `saveResult` in `app.js` hands the file to the Rust
+  `save_export` command, which shows the Save dialog.
+- **WebView2 gotchas.**
+  - Downloads save with no prompt. That's why Save goes through Rust.
+  - Tauri's own drag-and-drop blocks HTML5 drag-and-drop on Windows, so it's turned off
+    (`dragDropEnabled: false`).
 - **Build on Windows.** Install Node, Rust (MSVC toolchain) and the C++ Build Tools, then run
   `npm install` and `npm run desktop:build`. The installer lands in
   `src-tauri/target/release/bundle/nsis/`.
@@ -116,11 +122,12 @@ npm test -- run_v4_tests.js      # one suite
   synthetic signal and have never shown the real permission prompt.
 - **Firefox and Safari.** Untested. The target is desktop Chrome and Edge.
 - **Desktop app (Tauri pilot).** Plan decided 2026-12-09; layout approved 2026-12-19.
-  - Done: the shell, on branch `desktop/tauri-pilot`. It wraps the web app with the frontend
-    untouched and an empty Rust backend, and builds a Windows installer.
-  - Next: Mitchel tries it on Windows.
-  - Then, each only with his go:
-    - a native Save and Open dialog, so exports go to disk where he chooses
-    - beat analysis and tempo/pitch work in Rust
+  - Done, on branch `desktop/tauri-pilot`:
+    - the shell, building a Windows installer
+    - a native Save dialog in Rust, added 2026-12-19 after Mitchel found Save did nothing on
+      the desktop
+    - drag-and-drop fixed (Tauri's own handler is off)
+  - Next: Mitchel checks Save and drag-and-drop on Windows.
+  - Then, only with his go: beat analysis and tempo/pitch work in Rust.
   - The app isn't signed, so SmartScreen warns.
 - **Release tag.** Tag `v4.0.0` once the v4 release is on `main`.

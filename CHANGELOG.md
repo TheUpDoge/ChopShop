@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased: desktop app (Tauri pilot)
+
+- **Windows program.** Chop Shop now builds as a Windows program with an installer: the same web
+  app, unchanged, in a Tauri window using WebView2.
+  - `npm run desktop:build` builds it on Windows.
+  - `npm run desktop:build:cross` cross-compiles it on Linux.
+  - `npm run desktop:dev` opens it on the live files.
+- **Packaging.** `tools/stage-web.js` copies exactly the app's files (index.html, its scripts,
+  `vendor/` and the licences) into the build.
+- **Tests.** `tests/run_desktop_tests.js` checks that the packaged copy is complete and
+  byte-for-byte the web app, that the Tauri config agrees with `package.json`, and that the copy
+  runs online and with no network.
+- **Rust.** The backend is only the window for now.
+
 ## v4.0.0 (2026-12-05): production release
 
 Finishes the one open item (a real queue), fixes everything a full sweep of v1, v2 and v3 turned

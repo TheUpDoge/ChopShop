@@ -282,14 +282,63 @@ v4 additions:
 Still not done: the real-phone test from the work orders, with Mitchel's Suno song "End of the
 Day" (V2). Load it and judge it by ear. The tests above are objective checks, not Houston ears.
 
+## Desktop app (Windows)
+
+Chop Shop also runs as a Windows program: the same app in its own window, built with
+[Tauri](https://tauri.app). It uses WebView2, the Microsoft Edge engine built into Windows, so it
+works like Chop Shop in Edge. Your audio never leaves your PC, and it runs with no internet.
+
+**Install.** Run `Chop Shop_4.0.0_x64-setup.exe`.
+- It installs for your user only (no admin needed) and adds a Start menu entry. To remove it, go
+  to Settings → Apps.
+- The build isn't signed, so Windows may say "Windows protected your PC". Choose **More info →
+  Run anyway**.
+- Windows 11 has WebView2 built in. On Windows 10 the installer downloads it if it's missing.
+
+**How it differs from the browser:**
+- Songs saved in the desktop app are kept apart from Songs saved in your browser.
+- Exports go wherever WebView2 puts downloads, normally your Downloads folder. A proper Save
+  dialog is a planned next step.
+- The microphone asks for permission the first time, like a browser does.
+- It hasn't been tried on a Windows PC yet. The tests check the packaged app in Chromium, the
+  engine WebView2 is built on.
+
+**Build it on Windows:**
+1. Install Node 18 or later, Rust from https://rustup.rs (the default MSVC toolchain), and
+   Microsoft C++ Build Tools with "Desktop development with C++".
+2. Run these:
+   ```powershell
+   npm install
+   npm run desktop:build     # → src-tauri\target\release\bundle\nsis\Chop Shop_4.0.0_x64-setup.exe
+   npm run desktop:dev       # opens the app on the live files, for working on it
+   ```
+
+**Build it from Linux.** This cross-compiles the Windows installer; the cloud sessions use it:
+```sh
+sudo apt install mingw-w64 nsis
+rustup target add x86_64-pc-windows-gnu
+npm install
+npm run desktop:build:cross   # → src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/
+```
+A Linux-made `.exe` needs `WebView2Loader.dll` next to it. The installer includes the file; to run
+the `.exe` without installing, copy the DLL from the same folder. A build made on Windows doesn't
+need it.
+
+**How it's put together:**
+- `src-tauri/` is the Tauri shell. The Rust side is only the window for now, and it grows only
+  where the desktop needs it.
+- Before each build, `tools/stage-web.js` copies the web app into `src-tauri/web/`, so the `.exe`
+  holds exactly the app and nothing else.
+- The version comes from `package.json`.
+
 ## Tests
 
 ```sh
 npm install                      # Playwright
 npx playwright install chromium  # the browser the tests drive
 pip install numpy                # for the test song generator
-npm test                         # all four suites, about 5 minutes
-npm run test:quick               # just v3 + v4
+npm test                         # all five suites, about 5 minutes
+npm run test:quick               # just v3, v4 and desktop
 npm test -- run_v4_tests.js      # one suite
 ```
 
@@ -303,6 +352,7 @@ with numpy, found as `python3`, `python` or `py -3`, plus ffmpeg), then runs:
 | `tests/run_v2_tests.js` | v2: Live FX and pads, Songs, phone emulation with the visualizer |
 | `tests/run_v3_tests.js` | v3: Deck B sync, sample pads, mic chain |
 | `tests/run_v4_tests.js` | v4: the queue, the bug fixes, offline use, every input, keys, monkey test, export checks |
+| `tests/run_desktop_tests.js` | desktop: the packaged copy is complete and unchanged, the config agrees, it runs online and offline |
 
 The real-recording export check runs only if `tests/assets/real_house.mp3` exists. It isn't
 included or generated; drop in any song you're allowed to use under that name. Other scripts in `tests/`: `analyze_node.js` (beat
@@ -321,8 +371,10 @@ library.js      Songs library and queue (IndexedDB), per-song settings
 viz.js          visualizer and animated background
 vendor/         Signalsmith Stretch, WASM LAME encoder, lamejs fallback (see vendor/README.md)
 tools/serve.js  local server (npm run serve; also used by npm test)
+tools/stage-web.js  copies the web app into src-tauri/web/ for the desktop build
+src-tauri/      desktop app (Tauri): Rust shell, config, icons
 tests/          test song generator and browser test suites
-package.json    version, npm run serve, npm test
+package.json    version, npm run serve, npm test, npm run desktop:build
 ```
 
 ## Notes and limits

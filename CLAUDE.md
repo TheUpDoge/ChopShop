@@ -31,6 +31,23 @@ There's no build step and no dependencies to install for the app itself.
   `PORT` environment variable to use another port. Without Node, run `python -m http.server 8000`
   (or `python3`, or `py -3`). The microphone needs `localhost` or `https`.
 
+## Desktop app (Windows, Tauri)
+
+- **Layout.** `src-tauri/` is the Tauri shell (Rust); `tools/stage-web.js` copies the web app
+  into `src-tauri/web/` (gitignored) before each build.
+- **Frontend.** Don't change the web app for the desktop. If the desktop needs something, add it
+  on the Rust side and keep the browser and `file://` versions working.
+- **Build on Windows.** Install Node, Rust (MSVC toolchain) and the C++ Build Tools, then run
+  `npm install` and `npm run desktop:build`. The installer lands in
+  `src-tauri/target/release/bundle/nsis/`.
+- **Build on Linux (cloud sessions).** Install `mingw-w64` and `nsis`, run `rustup target add
+  x86_64-pc-windows-gnu`, then `npm run desktop:build:cross`. The installer lands in
+  `src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/`.
+  - A Linux-made `.exe` needs `WebView2Loader.dll` next to it. The installer includes it.
+- **Working on it.** `npm run desktop:dev` opens the app on the live files.
+- **Version.** `tauri.conf.json` reads it from `package.json`. Keep `src-tauri/Cargo.toml` in
+  step with it; the desktop tests check this.
+
 ## Test it
 
 One-time setup:
@@ -46,8 +63,8 @@ ffmpeg and ffprobe must be on PATH. On Windows: `winget install Gyan.FFmpeg`.
 Then:
 
 ```sh
-npm test                         # all four suites
-npm run test:quick               # v3 + v4 only
+npm test                         # all five suites
+npm run test:quick               # v3, v4 and desktop
 npm test -- run_v4_tests.js      # one suite
 ```
 
@@ -98,11 +115,12 @@ npm test -- run_v4_tests.js      # one suite
 - **Microphone permission flow.** Check it in a real browser. The tests feed the mic chain a
   synthetic signal and have never shown the real permission prompt.
 - **Firefox and Safari.** Untested. The target is desktop Chrome and Edge.
-- **Desktop app (Tauri pilot).** Wait for Mitchel's go, and propose the layout before scaffolding.
-  The plan, decided 2026-12-09:
-  - wrap the existing web app in a Tauri shell and leave the frontend untouched
-  - the Rust backend starts empty and grows only where the desktop needs it (opening files,
-    saving exports to disk)
-  - beat analysis and tempo/pitch work in Rust come later
-  - Windows build first, built in this repo
+- **Desktop app (Tauri pilot).** Plan decided 2026-12-09; layout approved 2026-12-19.
+  - Done: the shell, on branch `desktop/tauri-pilot`. It wraps the web app with the frontend
+    untouched and an empty Rust backend, and builds a Windows installer.
+  - Next: Mitchel tries it on Windows.
+  - Then, each only with his go:
+    - a native Save and Open dialog, so exports go to disk where he chooses
+    - beat analysis and tempo/pitch work in Rust
+  - The app isn't signed, so SmartScreen warns.
 - **Release tag.** Tag `v4.0.0` once the v4 release is on `main`.

@@ -21,8 +21,8 @@ Pick one:
    ```sh
    git clone https://github.com/TheUpDoge/ChopShop
    cd ChopShop
-   npm run serve          # or: python3 -m http.server 8000
-   # open http://localhost:8000
+   npm run serve          # needs Node 18+; or: python3 -m http.server 8000
+   # open http://localhost:8000   (on Windows, Python is `python` or `py -3`)
    ```
    Once the page has loaded it keeps working if the connection drops: playback, chops, Songs,
    Live mode, and MP3 and WAV export (the MP3 encoder is preloaded in the background). Reloading
@@ -287,13 +287,15 @@ Day" (V2). Load it and judge it by ear. The tests above are objective checks, no
 ```sh
 npm install                      # Playwright
 npx playwright install chromium  # the browser the tests drive
-pip install numpy                # for the test song generator (also needs ffmpeg)
-npm test                         # all four suites, about 15 minutes
-npm run test:quick               # just v3 + v4, about 4 minutes
+pip install numpy                # for the test song generator
+npm test                         # all four suites, about 5 minutes
+npm run test:quick               # just v3 + v4
+npm test -- run_v4_tests.js      # one suite
 ```
 
-`npm test` starts its own local server, makes the test audio in `tests/assets/` the first time
-(python3, numpy and ffmpeg), then runs:
+ffmpeg and ffprobe must be on your PATH (on Windows: `winget install Gyan.FFmpeg`). `npm test`
+starts its own local server, makes the test audio in `tests/assets/` the first time (Python 3
+with numpy, found as `python3`, `python` or `py -3`, plus ffmpeg), then runs:
 
 | Suite | Covers |
 |---|---|

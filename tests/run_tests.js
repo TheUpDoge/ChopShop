@@ -1,6 +1,6 @@
 // Chop Shop browser test suite. Serve the repo root over http, then:
 //   node tests/run_tests.js http://localhost:8765/
-// Requires tests/assets (python3 tests/make_test_song.py) and Playwright.
+// Requires tests/assets (python3 tests/make_test_song.py, or npm test makes them) and Playwright.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -163,7 +163,8 @@ window.T = {
   const mp3d = probe(path.join(OUT, 'render.mp3')), wavd = probe(path.join(OUT, 'render.wav'));
   check('render: Screw preset, mp3 + wav decode with the right length', Math.abs(wavd - exp.seconds) < 0.05 && Math.abs(mp3d - exp.seconds) < 0.1,
     `${exp.seconds.toFixed(1)} s (source ${truth.duration.toFixed(1)} s), render ${exp.renderMs.toFixed(0)} ms, mp3 encode ${exp.mp3ms.toFixed(0)} ms`);
-  const zipOk = execFileSync('python3', ['-c', 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); print(z.testzip() is None, z.namelist()[0], z.getinfo(z.namelist()[0]).file_size)', path.join(OUT, 'render.zip')]).toString().trim();
+  const py = require('./python').python() || ['python3'];
+  const zipOk = execFileSync(py[0], [...py.slice(1), '-c', 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); print(z.testzip() is None, z.namelist()[0], z.getinfo(z.namelist()[0]).file_size)', path.join(OUT, 'render.zip')]).toString().trim();
   check('zip wrapper is a valid archive', zipOk.startsWith('True'), zipOk);
   // Loudness / clipping of the rendered wav
   const stats = execFileSync('ffmpeg', ['-v', 'info', '-i', path.join(OUT, 'render.wav'), '-af', 'astats=metadata=0:reset=0', '-f', 'null', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });

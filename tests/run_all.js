@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { createServer } = require('../tools/serve');
+const { python } = require('./python');
 
 const ROOT = path.join(__dirname, '..');
 const SUITES = ['run_tests.js', 'run_v2_tests.js', 'run_v3_tests.js', 'run_v4_tests.js'];
@@ -16,9 +17,11 @@ const run = (cmd, args) => new Promise((resolve) => {
 
 (async () => {
   if (!fs.existsSync(path.join(__dirname, 'assets', 'truth.json'))) {
-    console.log('Making the test assets (needs python3 with numpy, and ffmpeg)…');
-    if (await run('python3', [path.join(__dirname, 'make_test_song.py')]) !== 0) {
-      console.error('Could not make the test assets. Install python3, numpy and ffmpeg, then run npm test again.');
+    console.log('Making the test assets (needs Python 3 with numpy, and ffmpeg)…');
+    const py = python();
+    if (!py || await run(py[0], [...py.slice(1), path.join(__dirname, 'make_test_song.py')]) !== 0) {
+      console.error(py ? 'Could not make the test assets. Check that numpy and ffmpeg are installed, then run npm test again.'
+        : 'Could not find Python 3 (tried python3, python and py -3). Install it with numpy, then run npm test again.');
       process.exit(1);
     }
   }

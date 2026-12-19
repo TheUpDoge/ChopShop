@@ -1980,6 +1980,19 @@ async function saveResult() {
     }
     return;
   }
+  const tauri = window.__TAURI__ && window.__TAURI__.core;
+  if (tauri) {
+    // Desktop app: WebView2 saves downloads with no prompt, so the Rust side shows a Save dialog
+    // and writes the file (src-tauri/src/main.rs).
+    try {
+      const bytes = new Uint8Array(await r.blob.arrayBuffer());
+      const where = await tauri.invoke('save_export', bytes, { headers: { 'x-file-name': encodeURIComponent(r.name) } });
+      if (where) setStatus('Saved to ' + where, 'ok'); else setStatus('Save cancelled.', '');
+    } catch (e) {
+      setStatus("Couldn't save: " + ((e && e.message) || e), 'err');
+    }
+    return;
+  }
   const url = URL.createObjectURL(r.blob);
   const a = document.createElement('a');
   a.href = url; a.download = r.name;

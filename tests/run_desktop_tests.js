@@ -82,6 +82,49 @@ function listFiles(dir, rel = '') {
   check('Desktop copy runs with no network at all (only the web fonts are skipped)',
     off.bpm > 0 && off.mp3 > 1000 && off.wav > 100000 && off.pageErrs.length === 0,
     `${off.bpm.toFixed(1)} BPM, MP3 ${off.mp3} B` + (off.pageErrs.length ? ', errors: ' + off.pageErrs.slice(0, 4).join(' | ') : ''));
+  // ------------------------------------------------------------------ desktop Save goes to Rust
+  // In the desktop app, window.__TAURI__ exists and Save must hand the file to the Rust
+  // save_export command (which shows the Save dialog), not use a download link. Stand-in bridge:
+  {
+    const ctx = await browser.newContext();
+    await ctx.addInitScript(() => {
+      window.__calls = []; window.__answer = 'C:\\Users\\me\\Music\\demo.wav';
+      window.__TAURI__ = { core: { invoke: async (cmd, body, opts) => {
+        window.__calls.push({ cmd, raw: body instanceof Uint8Array, bytes: body.byteLength, head: body instanceof Uint8Array ? String.fromCharCode(...body.slice(0, 4)) : '', name: opts && opts.headers && opts.headers['x-file-name'] });
+        return window.__answer;
+      } } };
+    });
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+    await page.goto(url);
+    await page.waitForFunction(() => window.ChopShop && window.ChopShop.S.an && window.ChopShop.S.stretchReady, null, { timeout: 30000 });
+    const r = await page.evaluate(async () => {
+      const S = window.ChopShop.S, sleep = (ms) => new Promise((res) => setTimeout(res, ms)), status = () => document.getElementById('status').textContent;
+      let anchors = 0; const orig = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { if (this.download) anchors++; else orig.call(this); };
+      S.fmt = 'wav'; S.result = null; document.getElementById('renderBtn').click();
+      for (let i = 0; i < 600 && !(S.result && S.result.name.endsWith('.wav')); i++) await sleep(100);
+      const size = S.result.blob.size, name = S.result.name;
+      document.getElementById('saveBtn').click();
+      for (let i = 0; i < 50 && window.__calls.length < 1; i++) await sleep(100);
+      await sleep(50); const saved = status();
+      window.__answer = null; document.getElementById('saveBtn').click();
+      for (let i = 0; i < 50 && window.__calls.length < 2; i++) await sleep(100);
+      await sleep(50); const cancelled = status();
+      HTMLAnchorElement.prototype.click = orig;
+      return { calls: window.__calls, size, name, saved, cancelled, anchors };
+    });
+    await ctx.close();
+    const c = r.calls[0] || {};
+    check('Desktop Save hands the whole file to Rust (save_export) and reports where it went',
+      c.cmd === 'save_export' && c.raw && c.bytes === r.size && c.head === 'RIFF' && decodeURIComponent(c.name || '') === r.name &&
+      r.saved === 'Saved to C:\\Users\\me\\Music\\demo.wav' && r.anchors === 0 && errs.length === 0,
+      `${c.cmd}, ${c.bytes} of ${r.size} bytes, name "${decodeURIComponent(c.name || '')}", status "${r.saved}", download links ${r.anchors}` + (errs.length ? ', errors: ' + errs.slice(0, 3).join(' | ') : ''));
+    check('Desktop Save: cancelling the dialog says so (not "Saved")', r.calls.length === 2 && r.cancelled === 'Save cancelled.', `status "${r.cancelled}"`);
+  }
+
   await browser.close();
   srv.close();
 

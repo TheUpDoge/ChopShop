@@ -27,9 +27,9 @@ Pick one:
    Once the page has loaded it keeps working if the connection drops: playback, chops, Songs,
    Live mode, and MP3 and WAV export (the MP3 encoder is preloaded in the background). Reloading
    the page needs the server again.
-3. **Use the hosted copy** (link in the hand-off notes). It works the same, except that it
-   can't fetch links from other websites or use the microphone, and saved files come wrapped in
-   a `.zip` (the host only allows certain file types).
+3. **Hosted copy: private test build.** It works the same, except that it can't fetch links
+   from other websites or use the microphone, and saved files come wrapped in a `.zip` (the host
+   only allows certain file types).
 
 **Browsers.** The target is desktop **Chrome and Edge**; the test suite runs in Chromium, the
 engine both are built on. **Firefox and Safari are not tested.** Export doesn't depend on the

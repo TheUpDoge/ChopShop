@@ -118,6 +118,8 @@ const pct = (a, b) => Math.abs(a - b) / b * 100;
   }
   await page.screenshot({ path: path.join(OUT, 'export_options_phone.png') });
   check('Quality row fits a phone screen (380 and 390 px)', fits.every((f) => f.over <= 0.5 && f.page === f.pageWithout), JSON.stringify(fits));
+  // 380 px is also the desktop window's minimum width. The link box used to push the page 1.4 px wider.
+  check('No sideways scroll at 380 or 390 px', fits.every((f) => f.page === f.width), fits.map((f) => f.width + ' px: page ' + f.page).join(', '));
   await ctx.close();
 
   // ================================================================ the files themselves

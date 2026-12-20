@@ -5,31 +5,38 @@ the beat, and export the tape. Chopped up, not slopped up.
 
 Everything runs on your device. No server, no uploads, no account.
 
-**New in v3: two turntables and a microphone.** Deck B plays vocals, samples or another song,
-beat-synced to Deck A, mixed in with a real crossfader, and the mic lets you talk or rap over the
-mix. v2 added the Songs library, the visualizer and Live mode. See [CHANGELOG.md](CHANGELOG.md).
+**Version 4.0.0, the production release.** It adds a user-managed queue and fixes everything
+the bug sweep turned up. v3 added two turntables and a microphone; v2 added the Songs library, the
+visualizer and Live mode. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Run it
 
 Pick one:
 
-1. **Double-click `index.html`.** It works straight from disk and offline. All the audio code
-   is in this folder. Only the fonts come from Google Fonts, and the page falls back to system
-   fonts without them.
-2. **Serve the folder** (needed only if a browser is strict about `file://`):
+1. **Double-click `index.html`.** It works straight from disk with no internet at all: every
+   bit of audio code is in this folder. Only the fonts come from Google Fonts; without a
+   connection the page uses system fonts.
+2. **Serve it on your computer.** You need this for the microphone, which browsers allow only on
+   `localhost` or `https`:
    ```sh
    git clone https://github.com/TheUpDoge/ChopShop
    cd ChopShop
-   python3 -m http.server 8000
-   # open http://localhost:8000
+   npm run serve          # needs Node 18+; or: python3 -m http.server 8000
+   # open http://localhost:8000   (on Windows, Python is `python` or `py -3`)
    ```
-3. **Hosted copy: private test build.** It works the same, except that it
-   can't fetch links from other websites, and saved files come wrapped in a `.zip` (the host only
-   allows certain file types).
+   Once the page has loaded it keeps working if the connection drops: playback, chops, Songs,
+   Live mode, and MP3 and WAV export (the MP3 encoder is preloaded in the background). Reloading
+   the page needs the server again.
+3. **Hosted copy: private test build.** It works the same, except that it can't fetch links
+   from other websites or use the microphone, and saved files come wrapped in a `.zip` (the host
+   only allows certain file types).
 
-Tested in Chromium on desktop. It uses only standard Web Audio, so current Chrome, Edge,
-Firefox and Safari should work, but it hasn't been tried on a real phone yet. The pitch slider
-needs AudioWorklet; without it, speed and chops still work.
+**Browsers.** The target is desktop **Chrome and Edge**; the test suite runs in Chromium, the
+engine both are built on. **Firefox and Safari are not tested.** Export doesn't depend on the
+browser (WAV and MP3 files are written by Chop Shop's own JavaScript), but playback, the pitch
+engine and decoding of some formats (m4a and mp4 in Firefox depend on the operating system)
+haven't been checked there. It hasn't been tried on a real phone yet. The pitch slider needs
+AudioWorklet; without it, speed and chops still work.
 
 ## Load a track
 
@@ -43,7 +50,7 @@ needs AudioWorklet; without it, speed and chops still work.
     doesn't, save the file and drop it in.
 - **YouTube links aren't supported.** YouTube has no download API, and the tools that rip from
   it break often and sit in a legal gray area. Save the audio as a file first. (A desktop build
-  with yt-dlp is a possible v2.)
+  with yt-dlp is a possible future version.)
 
 When a track loads, Chop Shop finds the tempo, the beat grid and the bar lines. The BPM box
 (top right) shows the tempo after your speed setting.
@@ -59,8 +66,26 @@ The Songs list keeps your tracks on this device so they are there every time you
 - **Each song remembers its settings**: speed, pitch, octave, key lock, chop length, autochop
   and style, grid fixes (½×, 2×, Shift) and Live-mode hot cues. Change anything and it is saved
   for that song automatically.
-- **Play next when a song ends**: turn it on and the next song in the list loads and plays.
 - Chop Shop reopens on the last song you played.
+
+## Queue
+
+The queue lines up what plays next on the main deck (Deck A). It sits under the Songs list.
+
+- **+** on any song adds it to the end of the queue. You can queue the same song twice.
+- **▲ ▼** move a song up or down; on a computer you can also drag songs into order.
+  **✕** removes one song. **Clear** empties the queue.
+- **Now playing** and **Next up** are always shown, so you know what happens when the song
+  ends.
+- When a song ends, the first song in the queue loads and plays, with its own saved settings
+  (speed, pitch, chops, grid fixes, hot cues). If a queued song can't be opened, it's skipped.
+- **When the queue is empty, play next song** (on by default): playback carries on through the
+  Songs list in order and wraps back to the top, so it never stops on its own. Turn it off and
+  playback stops after the current song once the queue is empty. Next up says so ahead of time.
+- The queue is saved with your Songs and is still there after a reload. Deleting a song also
+  takes it out of the queue.
+- **Deck B is never touched by the queue.** It stays free for live mixing, and it keeps playing
+  while the main deck moves to the next song.
 - Built in: the demo beat. No copyrighted audio ships with the app; songs you add are your own
   files and stay on your device. Clearing the browser's site data clears the library.
 
@@ -176,7 +201,18 @@ the mic, pads and chops exactly as you play them.
 | **Grid ½× / 2× / Shift** | Fix the beat grid if the tempo comes out half or double, or if the bar line is on the wrong beat. |
 | **Export: Render track** | Renders the whole track with your speed, pitch, key and autochop settings (plus the Live mixer and effects when Live is on), faster than real time. |
 | **Export: Record** | Records exactly what you play, manual chops and pads included. Hit Record, perform, hit Stop. |
-| **MP3 / WAV** | MP3 is 320 kbps. WAV is 16-bit with dither. Press **Save** when the file is ready. |
+| **MP3 / WAV** + **Quality** | MP3 at 128, 192 (the default), 256 or 320 kbps. WAV at 16-bit (CD quality, dithered) or 24-bit (for more editing). The line under it estimates the file size before you render, and your choice is remembered next time. Press **Save** when the file is ready. |
+
+File sizes for a 4-minute song screwed to 70% (about 5:43 of audio):
+
+| Quality | Size | Good for |
+|---|---|---|
+| MP3 128 kbps | about 5 MB | sharing, phones, saving space |
+| MP3 192 kbps | about 8 MB | everyday listening (the default) |
+| MP3 256 kbps | about 10 MB | a bit more detail |
+| MP3 320 kbps | about 13 MB | the best an MP3 gets |
+| WAV 16-bit | about 58 MB | CD quality, no compression |
+| WAV 24-bit | about 87 MB | taking it into other software to keep working on it |
 
 Keyboard: `Space` play/pause · `C` chop (hold to repeat) · `L` loop · `S` screw it · `←` `→` jump a bar.
 
@@ -237,22 +273,114 @@ v3 additions:
 - mic chain (fed a test tone, since headless tests have no microphone): correct level, screwed
   voice −4 st within 1.5 cents, ducking dips the music to 0.35 and brings it back, echo send
 
-Still not done: the real-track and real-phone tests from the work orders, Mitchel's Suno song
-"End of the Day" (V2) on an actual phone. Load it and judge it by ear. The tests above are
-objective checks, not Houston ears.
+v4 additions:
+
+- queue: add, ▲ ▼ and drag reorder, remove, clear, kept across a reload; plays in order, then
+  Play next carries on and wraps round; queued songs start at their own saved speed; Deck B keeps
+  playing through song changes; with Play next off it stops and says so
+- exports through the Render button, decoded by ffmpeg: the right length, peak at the −0.3 dBFS
+  ceiling, nothing clipped, MP3 matches WAV (r = 1.0000), splices smoother than the music's
+  own top 0.1% of sharp moments. This was checked on the test song, on a real recording (a
+  house loop from the pygame project's example sounds, used only for testing), and on a Live
+  render with bass boost and a resonant filter.
+- offline: with the connection cut after loading, play, render, MP3 and WAV export all work;
+  straight from disk with every network request blocked, it renders and exports with no errors
+- every way in: the file picker with mp3, mp4, wav, m4a, ogg and flac, drag and drop, direct
+  links, and the YouTube message
+- keyboard shortcuts, and a 30-second monkey test of random taps, pads and sliders with both
+  decks playing: no console errors, still plays
+
+Export options:
+
+- MP3 at 128, 192, 256 and 320 kbps through both encoders (WASM LAME and the lamejs fallback):
+  ffprobe reads back exactly that bitrate, and the size lands within 2% of bitrate × length
+- 16 and 24-bit WAV: ffprobe reads `pcm_s16le` / `pcm_s24le`, and the decoded samples match the
+  render to within the dither (−96 and −144 dBFS)
+- the size estimate shown before rendering matches the real file (MP3 within 3%, WAV within 1%)
+  and follows the speed slider
+- MP3 192 is the default; your choice survives a reload; broken saved values fall back to the
+  default
+
+Still not done: the real-phone test from the work orders, with Mitchel's Suno song "End of the
+Day" (V2). Load it and judge it by ear. The tests above are objective checks, not Houston ears.
+
+## Desktop app (Windows)
+
+Chop Shop also runs as a Windows program: the same app in its own window, built with
+[Tauri](https://tauri.app). It uses WebView2, the Microsoft Edge engine built into Windows, so it
+works like Chop Shop in Edge. Your audio never leaves your PC, and it runs with no internet.
+
+**Install.** Run `Chop Shop_4.0.0_x64-setup.exe`.
+- It installs for your user only (no admin needed) and adds a Start menu entry. To remove it, go
+  to Settings → Apps.
+- The build isn't signed, so Windows may say "Windows protected your PC". Choose **More info →
+  Run anyway**.
+- Windows 11 has WebView2 built in. On Windows 10 the installer downloads it if it's missing.
+
+**How it differs from the browser:**
+- Songs saved in the desktop app are kept apart from Songs saved in your browser.
+- **Save** opens the Windows Save dialog, so you choose where the MP3 or WAV goes. The status line
+  says where it went.
+- The microphone asks for permission the first time, like a browser does.
+- It hasn't been tried on a Windows PC yet. The tests check the packaged app in Chromium, the
+  engine WebView2 is built on.
+
+**Build it on Windows:**
+1. Install Node 18 or later, Rust from https://rustup.rs (the default MSVC toolchain), and
+   Microsoft C++ Build Tools with "Desktop development with C++".
+2. Run these:
+   ```powershell
+   npm install
+   npm run desktop:build     # → src-tauri\target\release\bundle\nsis\Chop Shop_4.0.0_x64-setup.exe
+   npm run desktop:dev       # opens the app on the live files, for working on it
+   ```
+
+**Build it from Linux.** This cross-compiles the Windows installer; the cloud sessions use it:
+```sh
+sudo apt install mingw-w64 nsis
+rustup target add x86_64-pc-windows-gnu
+npm install
+npm run desktop:build:cross   # → src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/
+```
+A Linux-made `.exe` needs `WebView2Loader.dll` next to it. The installer includes the file; to run
+the `.exe` without installing, copy the DLL from the same folder. A build made on Windows doesn't
+need it.
+
+**How it's put together:**
+- `src-tauri/` is the Tauri shell. The Rust side does one job so far: when you press Save, the
+  page hands the finished file to Rust, which shows the Save dialog and writes the file. WebView2
+  saves downloads with no prompt, so the browser's way of saving doesn't work there. Rust only
+  grows where the desktop needs it.
+- Before each build, `tools/stage-web.js` copies the web app into `src-tauri/web/`, so the `.exe`
+  holds exactly the app and nothing else.
+- The version comes from `package.json`.
 
 ## Tests
 
 ```sh
-pip install numpy                 # test song generator
-python3 tests/make_test_song.py   # writes tests/assets/ (needs ffmpeg)
-python3 -m http.server 8765 --bind 127.0.0.1    # from the repo folder, in a second terminal
-node tests/run_tests.js http://localhost:8765/       # v1: engine, beats, pitch, splices, export
-node tests/run_v2_tests.js http://localhost:8765/    # v2: Live FX + pads, Songs, phone + visuals
-node tests/run_v3_tests.js http://localhost:8765/    # v3: Deck B sync, sample pads, mic chain
+npm install                      # Playwright
+npx playwright install chromium  # the browser the tests drive
+pip install numpy                # for the test song generator
+npm test                         # all six suites, about 5 minutes
+npm run test:quick               # just v3, v4, export and desktop
+npm test -- run_v4_tests.js      # one suite
 ```
 
-Needs Node with Playwright and Chromium. Other scripts in `tests/`: `analyze_node.js` (beat
+ffmpeg and ffprobe must be on your PATH (on Windows: `winget install Gyan.FFmpeg`). `npm test`
+starts its own local server, makes the test audio in `tests/assets/` the first time (Python 3
+with numpy, found as `python3`, `python` or `py -3`, plus ffmpeg), then runs:
+
+| Suite | Covers |
+|---|---|
+| `tests/run_tests.js` | v1: engine, beat tracking, pitch, splices, export, live scheduling |
+| `tests/run_v2_tests.js` | v2: Live FX and pads, Songs, phone emulation with the visualizer |
+| `tests/run_v3_tests.js` | v3: Deck B sync, sample pads, mic chain |
+| `tests/run_v4_tests.js` | v4: the queue, the bug fixes, offline use, every input, keys, monkey test, export checks |
+| `tests/run_export_tests.js` | export options: MP3 bitrates, 16/24-bit WAV, the size estimate, remembering the choice |
+| `tests/run_desktop_tests.js` | desktop: the packaged copy is complete and unchanged, the config agrees, it runs online and offline |
+
+The real-recording export check runs only if `tests/assets/real_house.mp3` exists. It isn't
+included or generated; drop in any song you're allowed to use under that name. Other scripts in `tests/`: `analyze_node.js` (beat
 tracker on a WAV, no browser), `file_protocol.js`, `url_loading.js`, `bench_shifter.js`,
 `screenshots.js`.
 
@@ -264,10 +392,14 @@ app.js          audio engine, beat tracking, chops, performance moves, UI, expor
 live.js         Live mode: pads, crossfader and channel faders, EQ, filter, echo, reverb, gray tape
 deckb.js        Deck B: second turntable (track, sample pads, copy of A), sync and phase lock
 mic.js          microphone: level, screwed voice, echo/reverb sends, talk-over ducking
-library.js      Songs library (IndexedDB), per-song settings, queue
+library.js      Songs library and queue (IndexedDB), per-song settings
 viz.js          visualizer and animated background
 vendor/         Signalsmith Stretch, WASM LAME encoder, lamejs fallback (see vendor/README.md)
-tests/          test song generator and browser test suite
+tools/serve.js  local server (npm run serve; also used by npm test)
+tools/stage-web.js  copies the web app into src-tauri/web/ for the desktop build
+src-tauri/      desktop app (Tauri): Rust shell, config, icons
+tests/          test song generator and browser test suites
+package.json    version, npm run serve, npm test, npm run desktop:build
 ```
 
 ## Notes and limits
@@ -277,6 +409,10 @@ tests/          test song generator and browser test suite
 - Very long files use a lot of memory: a 10-minute track is held in memory as raw audio.
 - Record skips the time while playback is paused.
 - In the hosted copy, Songs are stored in that browser only, like any website's saved data.
+- The microphone needs `localhost` or `https` (see Run it).
+- Exports go through a look-ahead limiter with a −0.3 dBFS ceiling. Most renders never touch
+  it; a Live mix with heavy bass boost or resonance gets its peaks held down instead of the whole
+  track being turned down.
 
 ## Credits
 

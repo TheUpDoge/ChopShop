@@ -100,7 +100,7 @@ const S = {
   playing: false, pausePos: 0, chopHeld: false,
   seed: (Math.random() * 1e9) | 0,
   stretch: null, stretchLat: 0, stretchReady: false, stretchFailed: false, stretchInit: null,
-  fmt: 'mp3', busy: false, rec: null, result: null,
+  fmt: 'mp3', mp3Kbps: 192, wavBits: 16, busy: false, rec: null, result: null,
   dl: undefined, loadToken: 0,
   songId: null, source: null, cues: [null, null, null, null], gridEdit: { scale: 1, barPhase: null },
 };
@@ -524,7 +524,11 @@ function setRate(r) {
   }
   applyShift();
   updateSpeedUI();
+  retimeVoice(r);
+  // After Deck A's own timing is updated, so listeners (Deck B's sync) read where A really is.
   emit('tempo');
+}
+function retimeVoice(r) {
   if (!S.playing || !E.cur || E.braking) return;
   const now = S.ctx.currentTime, v = E.cur;
   if (v.tStart > now + 0.002) {
@@ -1309,11 +1313,13 @@ async function loadUrl(raw) {
 }
 
 // ------------------------------------------------------------------ demo beat
+// The demo is rendered one bar at a time: one big render keeps every note's nodes alive for the
+// whole minute and took about 10 s; twenty small renders take a fraction of that.
 async function makeDemo(sr) {
-  const bpm = 90, beat = 60 / bpm, bar = 4 * beat, bars = 20, D = bars * bar + 1.5;
-  const oc = new OfflineAudioContext(2, Math.ceil(D * sr), sr);
-  const out = oc.createGain(); out.gain.value = 0.8; out.connect(oc.destination);
-  const noise = oc.createBuffer(1, sr, sr);
+  const bpm = 90, beat = 60 / bpm, bar = 4 * beat, bars = 20, D = bars * bar + 1.5, TAIL = 1.2;
+  const mkBuf = (ch, n) => (typeof AudioBuffer === 'function' ? new AudioBuffer({ numberOfChannels: ch, length: n, sampleRate: sr }) : new OfflineAudioContext(ch, n, sr).createBuffer(ch, n, sr));
+  let oc = null, out = null;   // the current bar's render
+  const noise = mkBuf(1, sr);
   { const d = noise.getChannelData(0); let s = 12345; for (let i = 0; i < d.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = s / 0x3fffffff - 1; } }
   const env = (g, t, a, peak, dec) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0008, t + a + dec); };
   const kickAt = (t) => {
@@ -1367,8 +1373,11 @@ async function makeDemo(sr) {
     o.start(t); o.stop(t + len + 0.05); lfo.start(t); lfo.stop(t + len + 0.05);
   };
   const melody = [[0, 72, 0.9], [1, 70, 0.4], [1.5, 68, 0.4], [2, 67, 1.6], [4, 68, 0.9], [5, 67, 0.4], [5.5, 65, 0.4], [6, 63, 1.8], [8, 65, 0.9], [9, 67, 0.9], [10, 68, 0.9], [11, 70, 0.9], [12, 72, 1.4], [14, 67, 1.8]];
+  const renders = [];
   for (let b = 0; b < bars; b++) {
-    const t0 = b * bar, ch = b % 4, full = b >= 2 && b < 18;
+    oc = new OfflineAudioContext(2, Math.ceil((bar + TAIL) * sr), sr);
+    out = oc.createGain(); out.gain.value = 0.8; out.connect(oc.destination);
+    const t0 = 0, ch = b % 4, full = b >= 2 && b < 18;
     for (const n of chords[ch]) keyAt(t0, n + 12, bar * 0.95, b >= 18 ? 0.6 : 1);
     for (let e = 0; e < 8; e++) { const sw = e % 2 ? beat * 0.08 : 0; if (b >= 1 && b < 19) hatAt(t0 + e * beat / 2 + sw, e % 2 ? 0.6 : 1); }
     if (full) {
@@ -1380,8 +1389,26 @@ async function makeDemo(sr) {
       const phraseBar = (b - 6) % 4;
       for (const [beatPos, midi, len] of melody) if (Math.floor(beatPos / 4) === phraseBar) voiceAt(t0 + (beatPos % 4) * beat, midi, len * beat);
     }
+    renders.push(oc.startRendering());
   }
-  return oc.startRendering();
+  const parts = await Promise.all(renders);
+  const total = Math.ceil(D * sr), mix = mkBuf(2, total);
+  parts.forEach((part, b) => {
+    const off = Math.round(b * bar * sr);
+    for (let c = 0; c < 2; c++) {
+      const src = part.getChannelData(c), dst = mix.getChannelData(c), n = Math.min(src.length, total - off);
+      for (let i = 0; i < n; i++) dst[off + i] += src[i];
+    }
+  });
+  return mix;
+}
+// The demo buffer and its analysis are kept once made, so reopening the demo (on either deck,
+// or when the queue or Play next reaches it) is instant.
+let demoCache = null;
+function demoBuffer() {
+  ensureCtx();
+  if (!demoCache) demoCache = { buffer: makeDemo(S.ctx.sampleRate), analysis: null };
+  return demoCache.buffer;
 }
 
 // ------------------------------------------------------------------ drawing
@@ -1400,7 +1427,7 @@ function readColors() {
 }
 function hexRgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function sizeCanvas(c) {
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; }
   return false;
@@ -1495,11 +1522,17 @@ function drawOverview(pos) {
   g.fillStyle = COL.fg; g.fillRect(Math.round(px) - Math.round(dpr), 0, Math.max(2, Math.round(2 * dpr)), H);
 }
 
-let lastFlashIdx = 0;
-function frame() {
+let lastFlashIdx = 0, lastDeckDraw = 0;
+// Phones (coarse pointer) redraw the deck at 30 fps to save battery; desktops at full rate.
+const deckGap = window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 1000 / 30 : 0;
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (document.hidden) return;
   const resized = sizeCanvas(deckCanvas) | sizeCanvas(overCanvas);
   if (resized) overviewCache = null;
+  if (!resized && !drawPending && ts - lastDeckDraw < deckGap - 1) return;
   if (S.playing || drawPending || resized) {
+    lastDeckDraw = ts;
     drawPending = false;
     const pos = audiblePos();
     drawDeck(pos);
@@ -1517,7 +1550,6 @@ function frame() {
       }
     }
   }
-  requestAnimationFrame(frame);
 }
 
 // ------------------------------------------------------------------ UI state
@@ -1624,13 +1656,27 @@ async function interleave16(chs, n) {
   } });
   return out;
 }
-async function encodeWav(chs, sr) {
-  const n = chs[0].length, pcm = await interleave16(chs, n);
+// 24-bit PCM, little-endian, three bytes per sample, with the same TPDF dither at the 24-bit step.
+async function interleave24(chs, n) {
+  const L = chs[0], R = chs[1] || chs[0], out = new Uint8Array(n * 6);
+  let s1 = 1, s2 = 7;
+  const put = (o, x) => { out[o] = x & 255; out[o + 1] = (x >> 8) & 255; out[o + 2] = (x >> 16) & 255; };
+  await sliced(n, 32768, (a, b) => { for (let i = a; i < b; i++) {
+    s1 = (s1 * 16807) % 2147483647; s2 = (s2 * 48271) % 2147483647;
+    put(6 * i, clamp(Math.round(L[i] * 8388607 + (s1 - s2) / 2147483647), -8388608, 8388607));
+    s1 = (s1 * 16807) % 2147483647; s2 = (s2 * 48271) % 2147483647;
+    put(6 * i + 3, clamp(Math.round(R[i] * 8388607 + (s1 - s2) / 2147483647), -8388608, 8388607));
+  } });
+  return out;
+}
+async function encodeWav(chs, sr, bits = S.wavBits) {
+  const B = bits === 24 ? 3 : 2, n = chs[0].length;
+  const pcm = B === 3 ? await interleave24(chs, n) : await interleave16(chs, n);
   const hdr = new DataView(new ArrayBuffer(44));
   const w = (o, s) => { for (let i = 0; i < s.length; i++) hdr.setUint8(o + i, s.charCodeAt(i)); };
   w(0, 'RIFF'); hdr.setUint32(4, 36 + pcm.byteLength, true); w(8, 'WAVE'); w(12, 'fmt ');
   hdr.setUint32(16, 16, true); hdr.setUint16(20, 1, true); hdr.setUint16(22, 2, true);
-  hdr.setUint32(24, sr, true); hdr.setUint32(28, sr * 4, true); hdr.setUint16(32, 4, true); hdr.setUint16(34, 16, true);
+  hdr.setUint32(24, sr, true); hdr.setUint32(28, sr * 2 * B, true); hdr.setUint16(32, 2 * B, true); hdr.setUint16(34, 8 * B, true);
   w(36, 'data'); hdr.setUint32(40, pcm.byteLength, true);
   return new Blob([hdr.buffer, pcm.buffer], { type: 'audio/wav' });
 }
@@ -1647,11 +1693,11 @@ async function wasmMp3() {
     return await window.WasmMediaEncoder.createEncoder('audio/mpeg', window.CHOPSHOP_MP3_WASM);
   } catch (e) { console.warn('WASM MP3 encoder unavailable, falling back to lamejs', e); return null; }
 }
-async function encodeMp3(chs, sr, onProg) {
+async function encodeMp3(chs, sr, onProg, kbps = S.mp3Kbps) {
   const n = chs[0].length, BLOCK = 1152 * 8;
   const w = await wasmMp3();
   if (w) {
-    w.configure({ channels: 2, sampleRate: sr, bitrate: 320 });
+    w.configure({ channels: 2, sampleRate: sr, bitrate: kbps });
     const parts = [];
     let lastYield = performance.now();
     for (let i = 0; i < n; i += BLOCK) {
@@ -1663,12 +1709,12 @@ async function encodeMp3(chs, sr, onProg) {
     const fin = w.finalize(); if (fin.length) parts.push(fin.slice());
     return new Blob(parts, { type: 'audio/mpeg' });
   }
-  return encodeMp3Lame(chs, sr, onProg);
+  return encodeMp3Lame(chs, sr, onProg, kbps);
 }
-async function encodeMp3Lame(chs, sr, onProg) {
+async function encodeMp3Lame(chs, sr, onProg, kbps = S.mp3Kbps) {
   const lame = await ensureLame();
   if (!lame) throw new Error('MP3 encoder could not load. Choose WAV instead.');
-  const enc = new lame.Mp3Encoder(2, sr, 320);
+  const enc = new lame.Mp3Encoder(2, sr, kbps);
   const n = chs[0].length, BLOCK = 1152 * 4;
   const toI16 = (src, a, b) => { const o = new Int16Array(b - a); for (let i = a; i < b; i++) o[i - a] = clamp(Math.round(src[i] * 32767), -32768, 32767); return o; };
   const parts = [];
@@ -1714,21 +1760,113 @@ function exportName(kind) {
   const tag = kind === 'rec' ? 'Chopped and Screwed (live)' : 'Chopped and Screwed';
   return base + ' - ' + tag + '.' + S.fmt;
 }
+// Look-ahead peak limiter for exports: keeps every sample under the ceiling without turning the
+// whole track down (loud masters overshoot after slowing, filtering and crossfading), the same job
+// the live limiter does while you listen. Only touches the moments that would clip.
+async function limitPeaks(chs, sr, ceiling) {
+  const n = chs[0].length, look = Math.max(1, Math.round(0.005 * sr)), rel = Math.exp(-1 / (0.08 * sr));
+  const need = new Float32Array(n);
+  let over = false;
+  await sliced(n, 1 << 18, (a, b) => {
+    for (let i = a; i < b; i++) {
+      let m = 0;
+      for (const ch of chs) { const v = ch[i] < 0 ? -ch[i] : ch[i]; if (v > m) m = v; }
+      need[i] = m > ceiling ? ceiling / m : 1;
+      if (m > ceiling) over = true;
+    }
+  });
+  if (!over) return false;
+  // gain = minimum of what the next `look` samples need (sliding-window minimum), released slowly
+  const dq = new Int32Array(n), gain = new Float32Array(n);
+  let head = 0, tail = 0;
+  for (let j = 0; j < Math.min(n, look); j++) { while (tail > head && need[dq[tail - 1]] >= need[j]) tail--; dq[tail++] = j; }
+  let g = 1;
+  await sliced(n, 1 << 18, (a, b) => {
+    for (let i = a; i < b; i++) {
+      const j = i + look;
+      if (j < n) { while (tail > head && need[dq[tail - 1]] >= need[j]) tail--; dq[tail++] = j; }
+      while (dq[head] < i) head++;
+      const target = need[dq[head]];
+      g = target < g ? target : target - (target - g) * rel;
+      gain[i] = g;
+    }
+  });
+  // attack: ramp down over the look-ahead so the gain change itself never clicks
+  for (let i = n - 2; i >= 0; i--) { const lim = gain[i + 1] + (1 - gain[i + 1]) / look; if (gain[i] > lim) gain[i] = lim; }
+  for (const ch of chs) await sliced(n, 1 << 18, (a, b) => { for (let i = a; i < b; i++) ch[i] *= gain[i]; });
+  return true;
+}
 async function finishExport(chs, sr, kind) {
-  // Peak-normalise only if the render would clip.
-  let peak = 0;
-  for (const ch of chs) await sliced(ch.length, 1 << 18, (a, b) => { for (let i = a; i < b; i++) { const v = ch[i] < 0 ? -ch[i] : ch[i]; if (v > peak) peak = v; } });
-  if (peak > 0.989) { const g = 0.97 / peak; for (const ch of chs) await sliced(ch.length, 1 << 18, (a, b) => { for (let i = a; i < b; i++) ch[i] *= g; }); }
-  setStatus(S.fmt === 'mp3' ? 'Encoding MP3…' : 'Writing WAV…');
+  await limitPeaks(chs, sr, 0.97);   // about −0.3 dBFS
+  const quality = qualityLabel();
+  setStatus(S.fmt === 'mp3' ? 'Encoding ' + quality + '…' : 'Writing ' + quality + '…');
   const blob = S.fmt === 'mp3' ? await encodeMp3(chs, sr, (p) => setProgress(0.75 + 0.25 * p)) : await encodeWav(chs, sr);
   const name = exportName(kind);
-  const r = { blob, name, seconds: chs[0].length / sr, zip: null };
+  const r = { blob, name, seconds: chs[0].length / sr, zip: null, quality };
   if (inArtifact()) r.zip = await makeZip(name, blob);
   S.result = r;
-  $('resultText').textContent = name + ' · ' + fmtTime(r.seconds) + ' · ' + (blob.size / 1048576).toFixed(1) + ' MB' + (inArtifact() ? ' (saves as .zip)' : '');
+  $('resultText').textContent = name + ' · ' + fmtTime(r.seconds) + ' · ' + quality + ' · ' + fmtMB(blob.size) + (inArtifact() ? ' (saves as .zip)' : '');
   $('result').hidden = false;
   setProgress(null);
   setStatus('Your mix is ready. Hit Save.', 'ok');
+}
+
+// ------------------------------------------------------------------ export: quality options
+// MP3 bitrate and WAV bit depth, remembered between visits along with the format.
+const MP3_KBPS = [128, 192, 256, 320], WAV_BITS = [16, 24], EXPORT_KEY = 'chopshop.export';
+function qualityLabel(fmt = S.fmt) {
+  return fmt === 'mp3' ? 'MP3 ' + S.mp3Kbps + ' kbps' : S.wavBits + '-bit WAV';
+}
+function fmtMB(bytes) {
+  const mb = bytes / 1048576;
+  return (mb < 10 ? mb.toFixed(1) : String(Math.round(mb))) + ' MB';
+}
+function loadExportPrefs() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(EXPORT_KEY) || 'null'); } catch (e) { /* storage off or bad JSON */ }
+  if (!p || typeof p !== 'object') return;
+  if (p.fmt === 'mp3' || p.fmt === 'wav') S.fmt = p.fmt;
+  if (MP3_KBPS.includes(p.kbps)) S.mp3Kbps = p.kbps;
+  if (WAV_BITS.includes(p.bits)) S.wavBits = p.bits;
+}
+function saveExportPrefs() {
+  try { localStorage.setItem(EXPORT_KEY, JSON.stringify({ fmt: S.fmt, kbps: S.mp3Kbps, bits: S.wavBits })); } catch (e) { /* storage off */ }
+}
+function fxTail() {
+  let tail = 0;
+  for (const x of EXT) if (typeof x.offlineTail === 'function') { try { tail = Math.max(tail, x.offlineTail() || 0); } catch (e) { /* ignore */ } }
+  return tail;
+}
+// Length of a full render with the current settings: the chop plan played at the current speed,
+// plus any echo or reverb tail. Live recordings are as long as you record, so they have no estimate.
+function renderSeconds() {
+  if (!S.buffer || !S.grid) return null;
+  let T = 0;
+  for (const [a, b] of simulatePlan()) T += (b - a) / S.speed;
+  return T + fxTail();
+}
+function estimateBytes(seconds, fmt = S.fmt, sr = S.ctx ? S.ctx.sampleRate : 44100) {
+  if (fmt === 'mp3') return Math.round(seconds * S.mp3Kbps * 125);
+  return 44 + Math.round(seconds * sr) * 2 * (S.wavBits === 24 ? 3 : 2);
+}
+let estKey = null;
+function updateExportUI(force) {
+  const key = [S.buffer, S.grid, S.speed, S.autochop, S.intensity, S.style, S.seed, S.chopSteps, S.fmt, S.mp3Kbps, S.wavBits, fxTail()];
+  if (!force && estKey && key.every((v, i) => v === estKey[i])) return;
+  estKey = key;
+  pressOnly('fmt', 'fmt', S.fmt);
+  pressOnly('mp3Rate', 'kbps', S.mp3Kbps);
+  pressOnly('wavBits', 'bits', S.wavBits);
+  $('mp3Rate').hidden = S.fmt !== 'mp3';
+  $('kbpsUnit').hidden = S.fmt !== 'mp3';
+  $('wavBits').hidden = S.fmt !== 'wav';
+  const secs = renderSeconds();
+  $('expEst').textContent = secs == null ? '' : 'Render: about ' + fmtMB(estimateBytes(secs)) + ' for ' + fmtTime(secs) + ' (' + qualityLabel() + ').';
+}
+function setExport(change) {
+  Object.assign(S, change);
+  saveExportPrefs();
+  updateExportUI(true);
 }
 
 // ------------------------------------------------------------------ export: offline render
@@ -1806,6 +1944,7 @@ async function renderOffline(onProg) {
     const f = Math.min(n, Math.round(0.5 * sr));
     for (const ch of chs) for (let i = 0; i < f; i++) ch[n - f + i] *= 1 - i / f;
   }
+  S.lastPlan = segs;
   return { chs, sr, segs };
 }
 
@@ -1911,6 +2050,19 @@ async function saveResult() {
     } catch (e) {
       const code = e && e.code;
       setStatus(code === 'declined' ? 'Save cancelled.' : code === 'rate_limited' ? 'A save prompt is already open. Try again in a moment.' : code === 'host_unavailable' ? 'This app cannot save files. Open Chop Shop in a browser to save.' : "Couldn't save: " + ((e && e.message) || code || 'unknown error'), code === 'declined' ? '' : 'err');
+    }
+    return;
+  }
+  const tauri = window.__TAURI__ && window.__TAURI__.core;
+  if (tauri) {
+    // Desktop app: WebView2 saves downloads with no prompt, so the Rust side shows a Save dialog
+    // and writes the file (src-tauri/src/main.rs).
+    try {
+      const bytes = new Uint8Array(await r.blob.arrayBuffer());
+      const where = await tauri.invoke('save_export', bytes, { headers: { 'x-file-name': encodeURIComponent(r.name) } });
+      if (where) setStatus('Saved to ' + where, 'ok'); else setStatus('Save cancelled.', '');
+    } catch (e) {
+      setStatus("Couldn't save: " + ((e && e.message) || e), 'err');
     }
     return;
   }
@@ -2043,7 +2195,9 @@ function bind() {
   inten.addEventListener('input', () => { S.intensity = +inten.value / 100; updateChopUI(); });
   document.querySelectorAll('#chopStyle .btn').forEach((b) => b.addEventListener('click', () => { S.style = b.dataset.style; updateChopUI(); }));
 
-  document.querySelectorAll('#fmt .btn').forEach((b) => b.addEventListener('click', () => { S.fmt = b.dataset.fmt; pressOnly('fmt', 'fmt', S.fmt); }));
+  document.querySelectorAll('#fmt .btn').forEach((b) => b.addEventListener('click', () => setExport({ fmt: b.dataset.fmt })));
+  document.querySelectorAll('#mp3Rate .btn').forEach((b) => b.addEventListener('click', () => setExport({ mp3Kbps: +b.dataset.kbps })));
+  document.querySelectorAll('#wavBits .btn').forEach((b) => b.addEventListener('click', () => setExport({ wavBits: +b.dataset.bits })));
   $('renderBtn').addEventListener('click', renderTrack);
   $('recBtn').addEventListener('click', () => (S.rec ? stopRecord() : startRecord()));
   $('saveBtn').addEventListener('click', saveResult);
@@ -2067,7 +2221,7 @@ function bind() {
   // Keyboard
   window.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' && e.target.type !== 'range') return;
+    if ((tag === 'INPUT' && e.target.type !== 'range') || tag === 'SELECT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === ' ' && tag !== 'BUTTON') { e.preventDefault(); S.playing ? pause() : play(); }
@@ -2083,6 +2237,7 @@ function bind() {
     }
   });
   window.addEventListener('keyup', (e) => { if (e.key.toLowerCase() === 'c') chopUp(); });
+  window.addEventListener('blur', chopUp);
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) requestDraw(); });
   window.addEventListener('resize', requestDraw);
@@ -2090,8 +2245,14 @@ function bind() {
 }
 
 async function boot() {
+  loadExportPrefs();
   bind();
-  updateSpeedUI(); updateChopUI(); updatePlayUI();
+  updateSpeedUI(); updateChopUI(); updatePlayUI(); updateExportUI(true);
+  // The size estimate follows the track, speed, chop and FX settings: straight away on the engine's
+  // own events, and on a slow poll for the rest. It only recomputes when one of them moved.
+  const soon = () => setTimeout(() => updateExportUI(false), 0);
+  EXT.push({ track: soon, tempo: soon, settings: soon });
+  setInterval(() => { if (!document.hidden) updateExportUI(false); }, 700);
   requestAnimationFrame(frame);
   if (inArtifact()) getDownloads();
   ensureCtx();
@@ -2100,6 +2261,8 @@ async function boot() {
     if (typeof x.initialLoad !== 'function' || restored) continue;
     try { restored = !!(await x.initialLoad()); } catch (e) { console.warn('Restore failed', e); }
   }
+  const preload = () => { wasmMp3().catch(() => {}); };
+  if (window.requestIdleCallback) requestIdleCallback(preload, { timeout: 4000 }); else setTimeout(preload, 2000);
   if (restored || S.buffer) return;
   try { await loadDemo(); } catch (e) {
     console.warn('Demo failed', e);
@@ -2107,24 +2270,27 @@ async function boot() {
   }
 }
 async function loadDemo() {
-  ensureCtx();
-  const demo = await makeDemo(S.ctx.sampleRate);
-  return useBuffer(demo, 'Demo beat · built in', true, { songId: 'builtin:demo' });
+  const demo = await demoBuffer();
+  const ok = await useBuffer(demo, 'Demo beat · built in', true, { songId: 'builtin:demo', analysis: demoCache.analysis || undefined });
+  if (ok && S.buffer === demo && !demoCache.analysis) demoCache.analysis = S.an;
+  return ok;
 }
 
 // Core API for the extension files and the headless test suite.
+const VERSION = '4.0.0';
 const API = {
-  S, E, register(ext) {
+  VERSION, S, E, register(ext) {
     EXT.push(ext);
     if (S.G && typeof ext.graph === 'function') ext.graph(S.ctx, S.G);
   },
   emit, ensureCtx, decode, useBuffer, loadArrayBuffer, loadFile, loadDemo, cleanTitle, setStatus, requestDraw, fmtTime, clamp, mod, inArtifact,
-  analyze, makeDemo, fetchBytes, makeLowpassPair, lowpassFreq, fadeParam, rampGain, sleep, yieldUI,
+  analyze, makeDemo, demoBuffer, fetchBytes, makeLowpassPair, lowpassFreq, fadeParam, rampGain, sleep, yieldUI,
   consts: { PREROLL, XFADE, FADE_IN, FADE_OUT },
   play, pause, seek, setRate, applyPreset, applyShift, toggleLoop, clearLoop, currentShift, audiblePos, posAt, dur, dryLat, outLat,
   beatIndexAtOrBefore, barPosOfBeat, getSettings, applySettings, applyGridEdit, regrid,
   rollStart, reverseStart, endSlip, brake, spinUp, spinback, setCue, clearCue, triggerCue,
-  buildGrid, spliceMatch, renderOffline, simulatePlan, encodeWav, encodeMp3, makeZip,
+  buildGrid, spliceMatch, renderOffline, simulatePlan, encodeWav, encodeMp3, encodeMp3Lame, makeZip, limitPeaks,
+  renderSeconds, estimateBytes, qualityLabel, updateExportUI, setExport, exportOptions: { MP3_KBPS, WAV_BITS, EXPORT_KEY },
   chop: () => { if (E.st) E.st.manual++; tick(); }, setPitch: (p) => { S.pitch = p; applyShift(); }, setKeyLock: (v) => { S.keyLock = v; applyShift(); },
 };
 window.ChopShop = API;

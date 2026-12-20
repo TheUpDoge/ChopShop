@@ -413,6 +413,8 @@ function bind() {
     padDown(btn);
   });
   window.addEventListener('keyup', (e) => { const btn = keyTarget(e); if (btn) padUp(btn); });
+  // Switching windows mid-hold never delivers the key-up: let go of every held pad.
+  window.addEventListener('blur', () => { document.querySelectorAll('.pad.on').forEach((b) => padUp(b)); });
 
   if (wideMQ.addEventListener) wideMQ.addEventListener('change', layout); else wideMQ.addListener(layout);
   syncControls(); renderCues(); renderPads();

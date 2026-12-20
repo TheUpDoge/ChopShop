@@ -1,0 +1,22 @@
+{
+  "name": "chop-shop",
+  "version": "4.0.0",
+  "description": "Chopped and screwed in the browser. Chopped up, not slopped up.",
+  "private": true,
+  "author": "Mitchel Friend (UpDoge Studios)",
+  "scripts": {
+    "serve": "node tools/serve.js",
+    "test": "node tests/run_all.js",
+    "test:quick": "node tests/run_all.js run_v3_tests.js run_v4_tests.js run_export_tests.js run_desktop_tests.js",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build",
+    "desktop:build:cross": "tauri build --target x86_64-pc-windows-gnu"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "playwright": "1.63.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

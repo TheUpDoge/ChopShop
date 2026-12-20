@@ -105,8 +105,9 @@ npm test -- run_v4_tests.js      # one suite
 
 ## Guardrails (standing, non-negotiable)
 
-- Private repo only. No public posts and no public releases. Nothing goes live without Mitchel's
-  explicit yes.
+- The GitHub repo is public. Mitchel made it public himself and confirmed on 2026-12-20 that this
+  is fine (Nova's brief had said private only). Still no public posts and no public releases.
+  Nothing goes live without Mitchel's explicit yes.
 - Nothing is deleted: archive it or move it to a branch instead.
 - No selling or monetizing other people's music. Ever.
 - Commit in small, described steps. Tell Mitchel what changed and how you verified it.

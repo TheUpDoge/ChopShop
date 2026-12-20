@@ -100,7 +100,7 @@ const S = {
   playing: false, pausePos: 0, chopHeld: false,
   seed: (Math.random() * 1e9) | 0,
   stretch: null, stretchLat: 0, stretchReady: false, stretchFailed: false, stretchInit: null,
-  fmt: 'mp3', busy: false, rec: null, result: null,
+  fmt: 'mp3', mp3Kbps: 192, wavBits: 16, busy: false, rec: null, result: null,
   dl: undefined, loadToken: 0,
   songId: null, source: null, cues: [null, null, null, null], gridEdit: { scale: 1, barPhase: null },
 };
@@ -1656,13 +1656,27 @@ async function interleave16(chs, n) {
   } });
   return out;
 }
-async function encodeWav(chs, sr) {
-  const n = chs[0].length, pcm = await interleave16(chs, n);
+// 24-bit PCM, little-endian, three bytes per sample, with the same TPDF dither at the 24-bit step.
+async function interleave24(chs, n) {
+  const L = chs[0], R = chs[1] || chs[0], out = new Uint8Array(n * 6);
+  let s1 = 1, s2 = 7;
+  const put = (o, x) => { out[o] = x & 255; out[o + 1] = (x >> 8) & 255; out[o + 2] = (x >> 16) & 255; };
+  await sliced(n, 32768, (a, b) => { for (let i = a; i < b; i++) {
+    s1 = (s1 * 16807) % 2147483647; s2 = (s2 * 48271) % 2147483647;
+    put(6 * i, clamp(Math.round(L[i] * 8388607 + (s1 - s2) / 2147483647), -8388608, 8388607));
+    s1 = (s1 * 16807) % 2147483647; s2 = (s2 * 48271) % 2147483647;
+    put(6 * i + 3, clamp(Math.round(R[i] * 8388607 + (s1 - s2) / 2147483647), -8388608, 8388607));
+  } });
+  return out;
+}
+async function encodeWav(chs, sr, bits = S.wavBits) {
+  const B = bits === 24 ? 3 : 2, n = chs[0].length;
+  const pcm = B === 3 ? await interleave24(chs, n) : await interleave16(chs, n);
   const hdr = new DataView(new ArrayBuffer(44));
   const w = (o, s) => { for (let i = 0; i < s.length; i++) hdr.setUint8(o + i, s.charCodeAt(i)); };
   w(0, 'RIFF'); hdr.setUint32(4, 36 + pcm.byteLength, true); w(8, 'WAVE'); w(12, 'fmt ');
   hdr.setUint32(16, 16, true); hdr.setUint16(20, 1, true); hdr.setUint16(22, 2, true);
-  hdr.setUint32(24, sr, true); hdr.setUint32(28, sr * 4, true); hdr.setUint16(32, 4, true); hdr.setUint16(34, 16, true);
+  hdr.setUint32(24, sr, true); hdr.setUint32(28, sr * 2 * B, true); hdr.setUint16(32, 2 * B, true); hdr.setUint16(34, 8 * B, true);
   w(36, 'data'); hdr.setUint32(40, pcm.byteLength, true);
   return new Blob([hdr.buffer, pcm.buffer], { type: 'audio/wav' });
 }
@@ -1679,11 +1693,11 @@ async function wasmMp3() {
     return await window.WasmMediaEncoder.createEncoder('audio/mpeg', window.CHOPSHOP_MP3_WASM);
   } catch (e) { console.warn('WASM MP3 encoder unavailable, falling back to lamejs', e); return null; }
 }
-async function encodeMp3(chs, sr, onProg) {
+async function encodeMp3(chs, sr, onProg, kbps = S.mp3Kbps) {
   const n = chs[0].length, BLOCK = 1152 * 8;
   const w = await wasmMp3();
   if (w) {
-    w.configure({ channels: 2, sampleRate: sr, bitrate: 320 });
+    w.configure({ channels: 2, sampleRate: sr, bitrate: kbps });
     const parts = [];
     let lastYield = performance.now();
     for (let i = 0; i < n; i += BLOCK) {
@@ -1695,12 +1709,12 @@ async function encodeMp3(chs, sr, onProg) {
     const fin = w.finalize(); if (fin.length) parts.push(fin.slice());
     return new Blob(parts, { type: 'audio/mpeg' });
   }
-  return encodeMp3Lame(chs, sr, onProg);
+  return encodeMp3Lame(chs, sr, onProg, kbps);
 }
-async function encodeMp3Lame(chs, sr, onProg) {
+async function encodeMp3Lame(chs, sr, onProg, kbps = S.mp3Kbps) {
   const lame = await ensureLame();
   if (!lame) throw new Error('MP3 encoder could not load. Choose WAV instead.');
-  const enc = new lame.Mp3Encoder(2, sr, 320);
+  const enc = new lame.Mp3Encoder(2, sr, kbps);
   const n = chs[0].length, BLOCK = 1152 * 4;
   const toI16 = (src, a, b) => { const o = new Int16Array(b - a); for (let i = a; i < b; i++) o[i - a] = clamp(Math.round(src[i] * 32767), -32768, 32767); return o; };
   const parts = [];
@@ -1784,16 +1798,75 @@ async function limitPeaks(chs, sr, ceiling) {
 }
 async function finishExport(chs, sr, kind) {
   await limitPeaks(chs, sr, 0.97);   // about −0.3 dBFS
-  setStatus(S.fmt === 'mp3' ? 'Encoding MP3…' : 'Writing WAV…');
+  const quality = qualityLabel();
+  setStatus(S.fmt === 'mp3' ? 'Encoding ' + quality + '…' : 'Writing ' + quality + '…');
   const blob = S.fmt === 'mp3' ? await encodeMp3(chs, sr, (p) => setProgress(0.75 + 0.25 * p)) : await encodeWav(chs, sr);
   const name = exportName(kind);
-  const r = { blob, name, seconds: chs[0].length / sr, zip: null };
+  const r = { blob, name, seconds: chs[0].length / sr, zip: null, quality };
   if (inArtifact()) r.zip = await makeZip(name, blob);
   S.result = r;
-  $('resultText').textContent = name + ' · ' + fmtTime(r.seconds) + ' · ' + (blob.size / 1048576).toFixed(1) + ' MB' + (inArtifact() ? ' (saves as .zip)' : '');
+  $('resultText').textContent = name + ' · ' + fmtTime(r.seconds) + ' · ' + quality + ' · ' + fmtMB(blob.size) + (inArtifact() ? ' (saves as .zip)' : '');
   $('result').hidden = false;
   setProgress(null);
   setStatus('Your mix is ready. Hit Save.', 'ok');
+}
+
+// ------------------------------------------------------------------ export: quality options
+// MP3 bitrate and WAV bit depth, remembered between visits along with the format.
+const MP3_KBPS = [128, 192, 256, 320], WAV_BITS = [16, 24], EXPORT_KEY = 'chopshop.export';
+function qualityLabel(fmt = S.fmt) {
+  return fmt === 'mp3' ? 'MP3 ' + S.mp3Kbps + ' kbps' : S.wavBits + '-bit WAV';
+}
+function fmtMB(bytes) {
+  const mb = bytes / 1048576;
+  return (mb < 10 ? mb.toFixed(1) : String(Math.round(mb))) + ' MB';
+}
+function loadExportPrefs() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(EXPORT_KEY) || 'null'); } catch (e) { /* storage off or bad JSON */ }
+  if (!p || typeof p !== 'object') return;
+  if (p.fmt === 'mp3' || p.fmt === 'wav') S.fmt = p.fmt;
+  if (MP3_KBPS.includes(p.kbps)) S.mp3Kbps = p.kbps;
+  if (WAV_BITS.includes(p.bits)) S.wavBits = p.bits;
+}
+function saveExportPrefs() {
+  try { localStorage.setItem(EXPORT_KEY, JSON.stringify({ fmt: S.fmt, kbps: S.mp3Kbps, bits: S.wavBits })); } catch (e) { /* storage off */ }
+}
+function fxTail() {
+  let tail = 0;
+  for (const x of EXT) if (typeof x.offlineTail === 'function') { try { tail = Math.max(tail, x.offlineTail() || 0); } catch (e) { /* ignore */ } }
+  return tail;
+}
+// Length of a full render with the current settings: the chop plan played at the current speed,
+// plus any echo or reverb tail. Live recordings are as long as you record, so they have no estimate.
+function renderSeconds() {
+  if (!S.buffer || !S.grid) return null;
+  let T = 0;
+  for (const [a, b] of simulatePlan()) T += (b - a) / S.speed;
+  return T + fxTail();
+}
+function estimateBytes(seconds, fmt = S.fmt, sr = S.ctx ? S.ctx.sampleRate : 44100) {
+  if (fmt === 'mp3') return Math.round(seconds * S.mp3Kbps * 125);
+  return 44 + Math.round(seconds * sr) * 2 * (S.wavBits === 24 ? 3 : 2);
+}
+let estKey = null;
+function updateExportUI(force) {
+  const key = [S.buffer, S.grid, S.speed, S.autochop, S.intensity, S.style, S.seed, S.chopSteps, S.fmt, S.mp3Kbps, S.wavBits, fxTail()];
+  if (!force && estKey && key.every((v, i) => v === estKey[i])) return;
+  estKey = key;
+  pressOnly('fmt', 'fmt', S.fmt);
+  pressOnly('mp3Rate', 'kbps', S.mp3Kbps);
+  pressOnly('wavBits', 'bits', S.wavBits);
+  $('mp3Rate').hidden = S.fmt !== 'mp3';
+  $('kbpsUnit').hidden = S.fmt !== 'mp3';
+  $('wavBits').hidden = S.fmt !== 'wav';
+  const secs = renderSeconds();
+  $('expEst').textContent = secs == null ? '' : 'Render: about ' + fmtMB(estimateBytes(secs)) + ' for ' + fmtTime(secs) + ' (' + qualityLabel() + ').';
+}
+function setExport(change) {
+  Object.assign(S, change);
+  saveExportPrefs();
+  updateExportUI(true);
 }
 
 // ------------------------------------------------------------------ export: offline render
@@ -2122,7 +2195,9 @@ function bind() {
   inten.addEventListener('input', () => { S.intensity = +inten.value / 100; updateChopUI(); });
   document.querySelectorAll('#chopStyle .btn').forEach((b) => b.addEventListener('click', () => { S.style = b.dataset.style; updateChopUI(); }));
 
-  document.querySelectorAll('#fmt .btn').forEach((b) => b.addEventListener('click', () => { S.fmt = b.dataset.fmt; pressOnly('fmt', 'fmt', S.fmt); }));
+  document.querySelectorAll('#fmt .btn').forEach((b) => b.addEventListener('click', () => setExport({ fmt: b.dataset.fmt })));
+  document.querySelectorAll('#mp3Rate .btn').forEach((b) => b.addEventListener('click', () => setExport({ mp3Kbps: +b.dataset.kbps })));
+  document.querySelectorAll('#wavBits .btn').forEach((b) => b.addEventListener('click', () => setExport({ wavBits: +b.dataset.bits })));
   $('renderBtn').addEventListener('click', renderTrack);
   $('recBtn').addEventListener('click', () => (S.rec ? stopRecord() : startRecord()));
   $('saveBtn').addEventListener('click', saveResult);
@@ -2170,8 +2245,14 @@ function bind() {
 }
 
 async function boot() {
+  loadExportPrefs();
   bind();
-  updateSpeedUI(); updateChopUI(); updatePlayUI();
+  updateSpeedUI(); updateChopUI(); updatePlayUI(); updateExportUI(true);
+  // The size estimate follows the track, speed, chop and FX settings: straight away on the engine's
+  // own events, and on a slow poll for the rest. It only recomputes when one of them moved.
+  const soon = () => setTimeout(() => updateExportUI(false), 0);
+  EXT.push({ track: soon, tempo: soon, settings: soon });
+  setInterval(() => { if (!document.hidden) updateExportUI(false); }, 700);
   requestAnimationFrame(frame);
   if (inArtifact()) getDownloads();
   ensureCtx();
@@ -2208,7 +2289,8 @@ const API = {
   play, pause, seek, setRate, applyPreset, applyShift, toggleLoop, clearLoop, currentShift, audiblePos, posAt, dur, dryLat, outLat,
   beatIndexAtOrBefore, barPosOfBeat, getSettings, applySettings, applyGridEdit, regrid,
   rollStart, reverseStart, endSlip, brake, spinUp, spinback, setCue, clearCue, triggerCue,
-  buildGrid, spliceMatch, renderOffline, simulatePlan, encodeWav, encodeMp3, makeZip, limitPeaks,
+  buildGrid, spliceMatch, renderOffline, simulatePlan, encodeWav, encodeMp3, encodeMp3Lame, makeZip, limitPeaks,
+  renderSeconds, estimateBytes, qualityLabel, updateExportUI, setExport, exportOptions: { MP3_KBPS, WAV_BITS, EXPORT_KEY },
   chop: () => { if (E.st) E.st.manual++; tick(); }, setPitch: (p) => { S.pitch = p; applyShift(); }, setKeyLock: (v) => { S.keyLock = v; applyShift(); },
 };
 window.ChopShop = API;

@@ -172,6 +172,8 @@ body.wide .dock-in { max-width: 1108px; }
 
 /* ---------- export */
 .exp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.exp-opts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.exp-opts .seg { flex: 0 1 240px; }
 .rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 8px var(--rec); }
 .btn.recording { background: var(--rec); color: var(--tape-ink); border-color: var(--fg) var(--bevel-lo) var(--bevel-lo) var(--fg); }
 .btn.recording .rec-dot { background: var(--tape-ink); box-shadow: none; animation: blink 1s steps(2) infinite; }
@@ -780,10 +782,26 @@ body.wide .tabpanel + .tabpanel { padding-top: 14px; border-top: 2px solid var(-
         <button class="btn small" type="button" data-fmt="wav" aria-pressed="false">WAV</button>
       </div>
     </div>
+    <div class="exp-opts">
+      <span class="label">Quality</span>
+      <div class="seg" role="radiogroup" aria-label="MP3 bitrate in kbps" id="mp3Rate">
+        <button class="btn small" type="button" data-kbps="128" aria-pressed="false">128</button>
+        <button class="btn small" type="button" data-kbps="192" aria-pressed="true">192</button>
+        <button class="btn small" type="button" data-kbps="256" aria-pressed="false">256</button>
+        <button class="btn small" type="button" data-kbps="320" aria-pressed="false">320</button>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="WAV bit depth" id="wavBits" hidden>
+        <button class="btn small" type="button" data-bits="16" aria-pressed="true">16-bit</button>
+        <button class="btn small" type="button" data-bits="24" aria-pressed="false">24-bit</button>
+      </div>
+      <span class="label" id="kbpsUnit">kbps</span>
+    </div>
+    <p class="hint" id="expEst"></p>
     <div class="exp-row">
       <button class="btn" type="button" id="renderBtn">Render track</button>
       <button class="btn" type="button" id="recBtn"><span class="rec-dot"></span> Record</button>
     </div>
+    <p class="hint">MP3: 128 kbps is smallest, 192 is the everyday choice, 320 is the best MP3 gets. WAV is uncompressed: 16-bit is CD quality, 24-bit is for further editing.</p>
     <p class="hint">Render runs the whole track with your speed, pitch and autochop settings (plus the Live mixer and effects when Live is on), faster than real time. Record captures exactly what you play, pads and chops included.</p>
     <div class="progress" id="prog" hidden><i id="progBar"></i></div>
     <div class="result" id="result" hidden>

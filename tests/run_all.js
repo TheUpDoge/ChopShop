@@ -7,7 +7,7 @@ const { createServer } = require('../tools/serve');
 const { python } = require('./python');
 
 const ROOT = path.join(__dirname, '..');
-const SUITES = ['run_tests.js', 'run_v2_tests.js', 'run_v3_tests.js', 'run_v4_tests.js', 'run_desktop_tests.js'];
+const SUITES = ['run_tests.js', 'run_v2_tests.js', 'run_v3_tests.js', 'run_v4_tests.js', 'run_export_tests.js', 'run_desktop_tests.js'];
 
 const run = (cmd, args) => new Promise((resolve) => {
   const p = spawn(cmd, args, { stdio: 'inherit' });

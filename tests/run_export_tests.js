@@ -131,6 +131,40 @@ const pct = (a, b) => Math.abs(a - b) / b * 100;
   await page.evaluate(HELP);
   await page.waitForFunction(() => !!window.WasmMediaEncoder && !!window.CHOPSHOP_MP3_WASM, null, { timeout: 15000 }).catch(() => {});
 
+  // Change the controls while the actual Render job is in flight. Probe the saved bytes,
+  // not just the extension or the on-screen label, to catch mismatches between them.
+  const during = await page.evaluate(async () => {
+    const cs = window.ChopShop, S = cs.S, status = document.getElementById('status');
+    cs.setExport({ fmt: 'mp3', mp3Kbps: 192, wavBits: 24 });
+    let changedRate = false, changedFormat = false;
+    const watchStatus = new MutationObserver(() => {
+      if (!changedRate && status.textContent.startsWith('Rendering')) {
+        changedRate = true;
+        H.click('#mp3Rate .btn[data-kbps="128"]');
+      }
+      if (!changedFormat && status.textContent.startsWith('Encoding')) {
+        changedFormat = true;
+        H.click('#fmt .btn[data-fmt="wav"]');
+      }
+    });
+    watchStatus.observe(status, { childList: true, characterData: true, subtree: true });
+    try {
+      S.result = null;
+      document.getElementById('renderBtn').click();
+      for (let i = 0; i < 300 && !S.result && S.busy; i++) await H.sleep(100);
+      const r = S.result;
+      if (!r) throw new Error(status.textContent);
+      return { changedRate, changedFormat, name: r.name, quality: r.quality, next: H.ui().fmt, b64: await H.b64(r.blob) };
+    } finally { watchStatus.disconnect(); }
+  });
+  const inflightMp3 = path.join(OUT, 'export_option_snapshot.mp3');
+  fs.writeFileSync(inflightMp3, Buffer.from(during.b64, 'base64'));
+  const inflight = probe(inflightMp3).streams[0];
+  check('In-flight export keeps the selected format and bitrate',
+    during.changedRate && during.changedFormat && during.name.endsWith('.mp3') && during.quality === 'MP3 192 kbps' &&
+    inflight.codec_name === 'mp3' && +inflight.bit_rate === 192000 && during.next === 'WAV',
+    `${during.name}, ${during.quality}, ${inflight.codec_name} ${inflight.bit_rate} b/s; next ${during.next}`);
+
   // Through the Render button at 128 kbps and 24-bit WAV: does the estimate match the real file?
   const real = await page.evaluate(async () => {
     const cs = window.ChopShop, S = cs.S;

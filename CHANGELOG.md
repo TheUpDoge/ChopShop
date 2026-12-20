@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased: export and Songs reliability
+
+- Each export keeps the format, quality and filename you chose when you clicked Render or stopped recording. Changing the controls only affects the next export.
+- Saving a song writes its audio, library entry and settings together. If storage fills up, Songs leaves no broken entry and you can retry after freeing space.
+- The queue skips unreadable entries without stopping early, even after several bad entries in a row.
+
 ## Unreleased: export quality options
 
 - **MP3 bitrate.** Choose 128, 192, 256 or 320 kbps under Export. The default is now 192 kbps

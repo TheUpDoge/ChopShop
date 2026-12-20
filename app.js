@@ -1755,10 +1755,13 @@ function setProgress(p) {
   $('prog').hidden = p == null;
   if (p != null) $('progBar').style.width = Math.round(clamp(p, 0, 1) * 100) + '%';
 }
-function exportName(kind) {
-  const base = (S.title || 'Chop Shop').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80);
+function exportOptionsSnapshot() {
+  return { fmt: S.fmt, mp3Kbps: S.mp3Kbps, wavBits: S.wavBits, title: S.title };
+}
+function exportName(kind, opts) {
+  const base = (opts.title || 'Chop Shop').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80);
   const tag = kind === 'rec' ? 'Chopped and Screwed (live)' : 'Chopped and Screwed';
-  return base + ' - ' + tag + '.' + S.fmt;
+  return base + ' - ' + tag + '.' + opts.fmt;
 }
 // Look-ahead peak limiter for exports: keeps every sample under the ceiling without turning the
 // whole track down (loud masters overshoot after slowing, filtering and crossfading), the same job
@@ -1796,13 +1799,13 @@ async function limitPeaks(chs, sr, ceiling) {
   for (const ch of chs) await sliced(n, 1 << 18, (a, b) => { for (let i = a; i < b; i++) ch[i] *= gain[i]; });
   return true;
 }
-async function finishExport(chs, sr, kind) {
+async function finishExport(chs, sr, kind, opts) {
   await limitPeaks(chs, sr, 0.97);   // about −0.3 dBFS
-  const quality = qualityLabel();
-  setStatus(S.fmt === 'mp3' ? 'Encoding ' + quality + '…' : 'Writing ' + quality + '…');
-  const blob = S.fmt === 'mp3' ? await encodeMp3(chs, sr, (p) => setProgress(0.75 + 0.25 * p)) : await encodeWav(chs, sr);
-  const name = exportName(kind);
-  const r = { blob, name, seconds: chs[0].length / sr, zip: null, quality };
+  const quality = qualityLabel(opts), { fmt, mp3Kbps, wavBits } = opts;
+  setStatus(fmt === 'mp3' ? 'Encoding ' + quality + '…' : 'Writing ' + quality + '…');
+  const blob = fmt === 'mp3' ? await encodeMp3(chs, sr, (p) => setProgress(0.75 + 0.25 * p), mp3Kbps) : await encodeWav(chs, sr, wavBits);
+  const name = exportName(kind, opts);
+  const r = { blob, name, fmt, seconds: chs[0].length / sr, zip: null, quality };
   if (inArtifact()) r.zip = await makeZip(name, blob);
   S.result = r;
   $('resultText').textContent = name + ' · ' + fmtTime(r.seconds) + ' · ' + quality + ' · ' + fmtMB(blob.size) + (inArtifact() ? ' (saves as .zip)' : '');
@@ -1814,8 +1817,8 @@ async function finishExport(chs, sr, kind) {
 // ------------------------------------------------------------------ export: quality options
 // MP3 bitrate and WAV bit depth, remembered between visits along with the format.
 const MP3_KBPS = [128, 192, 256, 320], WAV_BITS = [16, 24], EXPORT_KEY = 'chopshop.export';
-function qualityLabel(fmt = S.fmt) {
-  return fmt === 'mp3' ? 'MP3 ' + S.mp3Kbps + ' kbps' : S.wavBits + '-bit WAV';
+function qualityLabel(opts = S) {
+  return opts.fmt === 'mp3' ? 'MP3 ' + opts.mp3Kbps + ' kbps' : opts.wavBits + '-bit WAV';
 }
 function fmtMB(bytes) {
   const mb = bytes / 1048576;
@@ -1950,13 +1953,14 @@ async function renderOffline(onProg) {
 
 async function renderTrack() {
   if (!S.buffer || !S.grid || S.busy) return;
+  const opts = exportOptionsSnapshot();  // later clicks set up the next export
   S.busy = true; $('renderBtn').disabled = true; $('recBtn').disabled = true;
   $('result').hidden = true; setProgress(0);
   setStatus('Rendering…');
   try {
     if (S.stretchReady || !S.stretchInit) await S.stretchInit;
     const { chs, sr } = await renderOffline((p) => setProgress(0.75 * p));
-    await finishExport(chs, sr, 'render');
+    await finishExport(chs, sr, 'render', opts);
   } catch (e) {
     console.error(e);
     setProgress(null);
@@ -2011,6 +2015,7 @@ async function startRecord() {
 async function stopRecord() {
   const rec = S.rec;
   if (!rec) return;
+  const opts = exportOptionsSnapshot();
   S.rec = null;
   await rec.rec.stop();
   try { S.G.post.disconnect(rec.rec.node); rec.rec.node.disconnect(); } catch (e) { /* gone */ }
@@ -2027,7 +2032,7 @@ async function stopRecord() {
   while (b > a && Math.abs(L[b - 1]) < 1e-5 && Math.abs(R[b - 1]) < 1e-5) b--;
   if (b - a < S.ctx.sampleRate * 0.25) { setStatus('Nothing was recorded.', 'err'); return; }
   S.busy = true; $('renderBtn').disabled = true; $('recBtn').disabled = true; setProgress(0.75);
-  try { await finishExport([L.slice(a, b), R.slice(a, b)], S.ctx.sampleRate, 'rec'); }
+  try { await finishExport([L.slice(a, b), R.slice(a, b)], S.ctx.sampleRate, 'rec', opts); }
   catch (e) { setProgress(null); setStatus('Export failed: ' + (e && e.message ? e.message : e), 'err'); }
   finally { S.busy = false; $('renderBtn').disabled = false; $('recBtn').disabled = false; }
 }
@@ -2046,7 +2051,7 @@ async function saveResult() {
     if (!dl) { setStatus("Saving isn't available in this view. Open Chop Shop in a browser to save.", 'err'); return; }
     try {
       await dl.save({ filename: r.name.replace(/\.\w+$/, '') + '.zip', data: r.zip });
-      setStatus('Saved. Your ' + S.fmt.toUpperCase() + ' is inside the .zip.', 'ok');
+      setStatus('Saved. Your ' + r.fmt.toUpperCase() + ' is inside the .zip.', 'ok');
     } catch (e) {
       const code = e && e.code;
       setStatus(code === 'declined' ? 'Save cancelled.' : code === 'rate_limited' ? 'A save prompt is already open. Try again in a moment.' : code === 'host_unavailable' ? 'This app cannot save files. Open Chop Shop in a browser to save.' : "Couldn't save: " + ((e && e.message) || code || 'unknown error'), code === 'declined' ? '' : 'err');

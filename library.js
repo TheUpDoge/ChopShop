@@ -61,6 +61,27 @@ const get = (store, id) => tx(store, 'readonly', (os) => os.get(id));
 const put = (store, val) => tx(store, 'readwrite', (os) => os.put(val));
 const del = (store, id) => tx(store, 'readwrite', (os) => os.delete(id));
 const all = (store) => tx(store, 'readonly', (os) => os.getAll());
+async function putSong(records) {
+  const d = await db();
+  if (!d) throw new Error('no-db');
+  return new Promise((resolve, reject) => {
+    const t = d.transaction(records.map(([store]) => store), 'readwrite');
+    t.oncomplete = () => resolve();
+    let requestError;
+    // A failed request aborts the entire transaction. Preserve its error for the quota message.
+    t.onabort = () => reject(requestError || t.error || new Error('Song save aborted'));
+    for (const [store, value] of records) {
+      try {
+        const req = t.objectStore(store).put(value);
+        req.onerror = () => { requestError = req.error; };
+      } catch (e) {
+        t.abort();
+        reject(e);
+        return;
+      }
+    }
+  });
+}
 
 // ------------------------------------------------------------------ state
 let songs = [];          // user songs (metadata only), in library order
@@ -69,7 +90,7 @@ let menuFor = null;      // { id, view: 'menu' | 'rename' | 'delete', draft, foc
 let queue = [];          // [{ q, id }] in play order
 let qSeq = 0;
 let playNext = !!ls.get('playNext', ls.get('queue', true));   // on unless turned off
-let suppressSave = false, saveTimer = 0;
+let suppressSave = false, saveTimer = 0, savingSong = false;
 let loadingId = null, advancing = false;
 let pendingApply = Promise.resolve();   // per-song settings being applied to the song that just loaded
 let dragFrom = -1;
@@ -147,27 +168,32 @@ function scheduleSave() {
 async function saveCurrent() {
   const src = S.source;
   if (!available) { CS.setStatus("Songs can't be saved in this browser mode (private browsing blocks storage).", 'err'); return; }
-  if (!src || !src.blob || S.songId) return;
+  if (!src || !src.blob || S.songId || savingSong) return;
   const dup = songs.find((x) => x.name === S.title && x.size === src.blob.size);
   if (dup) { CS.setStatus('"' + S.title + '" is already in Songs.'); S.songId = dup.id; render(); return; }
   const id = 'song:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const meta = { id, name: S.title, duration: CS.dur(), kind: src.kind, url: src.url || null, mime: src.mime || '', size: src.blob.size, added: Date.now() };
+  const analysis = S.an;
+  const settings = { id, settings: CS.getSettings(), gridEdit: S.gridEdit, cues: S.cues.slice(), saved: Date.now() };
+  savingSong = true;
   try {
     const bytes = await src.blob.arrayBuffer();
-    await put('audio', { id, bytes });
-    const meta = { id, name: S.title, duration: CS.dur(), kind: src.kind, url: src.url || null, mime: src.mime || '', size: bytes.byteLength, added: Date.now() };
-    await put('songs', meta);
-    if (S.an) await put('analysis', { id, v: ANALYSIS_VERSION, data: S.an });
-    S.songId = id;
-    await put('settings', { id, settings: CS.getSettings(), gridEdit: S.gridEdit, cues: S.cues.slice(), saved: Date.now() });
-    ls.set('last', id);
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }
-    CS.setStatus('Saved "' + S.title + '" to Songs. It will be here next time.', 'ok');
+    // Audio, its library entry and all settings either save together or leave no trace.
+    const records = [['audio', { id, bytes }], ['songs', meta], ['settings', settings]];
+    if (analysis) records.push(['analysis', { id, v: ANALYSIS_VERSION, data: analysis }]);
+    await putSong(records);
+    if (S.source === src && !S.songId) {
+      S.songId = id;
+      ls.set('last', id);
+    }
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* optional */ }
+    CS.setStatus('Saved "' + meta.name + '" to Songs. It will be here next time.', 'ok');
   } catch (e) {
     const full = e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e.message)));
     CS.setStatus(full ? 'Not enough storage on this device to save this song.' : "Couldn't save the song: " + ((e && e.message) || e), 'err');
-    try { await del('audio', id); } catch (e2) { /* nothing to clean */ }
+  } finally {
+    try { await refresh(); } finally { savingSong = false; }
   }
-  await refresh();
 }
 async function renameSong(id, name) {
   name = (name || '').trim().slice(0, 120);
@@ -230,7 +256,9 @@ async function advance() {
   advancing = true;
   try {
     let from = S.songId;
-    for (let tries = 0; tries <= list().length + queue.length; tries++) {
+    // Freeze the retry budget: shifting failed entries must not shorten it.
+    const maxTries = queue.length + list().length;
+    for (let tries = 0; tries < maxTries; tries++) {
       let id;
       if (queue.length) { id = queue.shift().id; saveQueue(); }
       else if (playNext) { const n = libraryNext(from); id = n && n.id; }

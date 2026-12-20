@@ -185,6 +185,70 @@ function analyseExport(wavFile, mp3File, spliceTimes, expectSeconds) {
   check('Play next off + empty queue: stops after the song, and says so up front', /stops after this song/.test(chain.nextOff) && chain.stoppedOn === A && !chain.stoppedPlaying, `"${chain.nextOff}", loaded A ${chain.loadedA}, ended on ${chain.stoppedOn}, playing ${chain.stoppedPlaying}`);
   check('Deleting a song removes it from the queue; Clear empties it', JSON.stringify(chain.afterDelete) === JSON.stringify([B]) && chain.afterClear.length === 0, '');
 
+  // Exercise missing local audio using a throwaway metadata entry in this browser context.
+  const skipped = await page.evaluate(async () => {
+    const lb = window.ChopShopLibrary, cs = window.ChopShop;
+    const id = 'song:missing-audio-fixture';
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('chopshop');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        const t = db.transaction('songs', 'readwrite');
+        t.oncomplete = resolve; t.onabort = () => reject(t.error);
+        t.objectStore('songs').put({ id, name: 'Missing audio fixture', added: 1 });
+      });
+    } finally { db.close(); }
+    await lb.refresh();
+    lb.setPlayNext(false);
+    for (let i = 0; i < 12; i++) lb.addToQueue(id);
+    lb.addToQueue('builtin:demo');
+    await lb.advance();
+    // Playback starts asynchronously after the queue has loaded the song.
+    for (let i = 0; i < 50 && !cs.S.playing && lb.queue().length === 0; i++) await H.sleep(50);
+    const r = { id: cs.S.songId, playing: cs.S.playing, left: lb.queue().length };
+    cs.pause();
+    lb.clearQueue();
+    await lb.deleteSong(id);
+    await lb.refresh();
+    lb.setPlayNext(true);
+    return r;
+  });
+  check('Queue reaches a playable song after many unreadable entries',
+    skipped.id === demo && skipped.playing && skipped.left === 0, JSON.stringify(skipped));
+
+  // Simulate the final settings write running out of space. The audio and metadata writes
+  // have already been submitted when this fails and must not leave a half-saved song.
+  const quota = await page.evaluate(async () => {
+    const lb = window.ChopShopLibrary, cs = window.ChopShop, S = cs.S;
+    const name = 'Quota retry fixture';
+    await cs.loadFile(H.wav(name + '.wav', 277, 6));
+    const original = IDBObjectStore.prototype.put;
+    let injected = false;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (this.name === 'settings' && !injected) {
+        injected = true;
+        throw new DOMException('Test storage quota', 'QuotaExceededError');
+      }
+      return original.apply(this, args);
+    };
+    try { await lb.saveCurrent(); } finally { IDBObjectStore.prototype.put = original; }
+    const r = { injected, after: S.songId, dirty: lb.list().some((s) => s.name === name),
+      retryVisible: !document.getElementById('saveSongBtn').hidden,
+      status: document.getElementById('status').textContent };
+    await lb.saveCurrent();
+    const id = S.songId;
+    r.retried = !!(id && (await lb.getSongData(id))?.bytes);
+    if (id) await lb.deleteSong(id);
+    await lb.refresh();
+    return r;
+  });
+  check('A failed Songs save rolls back and can be retried',
+    quota.injected && !quota.after && !quota.dirty && quota.retryVisible &&
+    /not enough storage/i.test(quota.status) && quota.retried, JSON.stringify(quota));
+
   // ================================================================ sweep fixes
   const fx = await page.evaluate(async () => {
     const cs = window.ChopShop, S = cs.S, r = {};

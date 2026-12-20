@@ -69,8 +69,8 @@ ffmpeg and ffprobe must be on PATH. On Windows: `winget install Gyan.FFmpeg`.
 Then:
 
 ```sh
-npm test                         # all five suites
-npm run test:quick               # v3, v4 and desktop
+npm test                         # all six suites
+npm run test:quick               # v3, v4, export and desktop
 npm test -- run_v4_tests.js      # one suite
 ```
 
@@ -95,7 +95,8 @@ npm test -- run_v4_tests.js      # one suite
   - `library.js`: Songs library and queue
   - `viz.js`: visualizer
 - **Storage.** IndexedDB database `chopshop`, version 2, with stores `songs`, `audio`,
-  `analysis`, `settings` and `state` (the queue). localStorage keys start with `chopshop.`.
+  `analysis`, `settings` and `state` (the queue). localStorage keys start with `chopshop.`
+  (for example `chopshop.export`: the export format, MP3 bitrate and WAV bit depth).
   Raising the DB version needs an upgrade path that keeps people's Songs.
 - **Vendor code** lives in `vendor/`: the Signalsmith Stretch pitch engine and the MP3 encoders.
   See `vendor/README.md` for versions and licences.
@@ -129,5 +130,10 @@ npm test -- run_v4_tests.js      # one suite
     - drag-and-drop fixed (Tauri's own handler is off)
   - Next: Mitchel checks Save and drag-and-drop on Windows.
   - Then, only with his go: beat analysis and tempo/pitch work in Rust.
+- **Export quality options.** Asked for and approved 2026-12-20, because 320 kbps MP3s were
+  too big. On branch `feature/export-options`, built on `desktop/tauri-pilot`.
+  - MP3 at 128/192/256/320 kbps (default 192), WAV at 16/24-bit, a size estimate before
+    rendering, and the choice remembered.
+  - Next: Mitchel tries it in the desktop app.
   - The app isn't signed, so SmartScreen warns.
 - **Release tag.** Tag `v4.0.0` once the v4 release is on `main`.

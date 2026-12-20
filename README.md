@@ -201,7 +201,18 @@ the mic, pads and chops exactly as you play them.
 | **Grid ½× / 2× / Shift** | Fix the beat grid if the tempo comes out half or double, or if the bar line is on the wrong beat. |
 | **Export: Render track** | Renders the whole track with your speed, pitch, key and autochop settings (plus the Live mixer and effects when Live is on), faster than real time. |
 | **Export: Record** | Records exactly what you play, manual chops and pads included. Hit Record, perform, hit Stop. |
-| **MP3 / WAV** | MP3 is 320 kbps. WAV is 16-bit with dither. Press **Save** when the file is ready. |
+| **MP3 / WAV** + **Quality** | MP3 at 128, 192 (the default), 256 or 320 kbps. WAV at 16-bit (CD quality, dithered) or 24-bit (for more editing). The line under it estimates the file size before you render, and your choice is remembered next time. Press **Save** when the file is ready. |
+
+File sizes for a 4-minute song screwed to 70% (about 5:43 of audio):
+
+| Quality | Size | Good for |
+|---|---|---|
+| MP3 128 kbps | about 5 MB | sharing, phones, saving space |
+| MP3 192 kbps | about 8 MB | everyday listening (the default) |
+| MP3 256 kbps | about 10 MB | a bit more detail |
+| MP3 320 kbps | about 13 MB | the best an MP3 gets |
+| WAV 16-bit | about 58 MB | CD quality, no compression |
+| WAV 24-bit | about 87 MB | taking it into other software to keep working on it |
 
 Keyboard: `Space` play/pause · `C` chop (hold to repeat) · `L` loop · `S` screw it · `←` `→` jump a bar.
 
@@ -279,6 +290,17 @@ v4 additions:
 - keyboard shortcuts, and a 30-second monkey test of random taps, pads and sliders with both
   decks playing: no console errors, still plays
 
+Export options:
+
+- MP3 at 128, 192, 256 and 320 kbps through both encoders (WASM LAME and the lamejs fallback):
+  ffprobe reads back exactly that bitrate, and the size lands within 2% of bitrate × length
+- 16 and 24-bit WAV: ffprobe reads `pcm_s16le` / `pcm_s24le`, and the decoded samples match the
+  render to within the dither (−96 and −144 dBFS)
+- the size estimate shown before rendering matches the real file (MP3 within 3%, WAV within 1%)
+  and follows the speed slider
+- MP3 192 is the default; your choice survives a reload; broken saved values fall back to the
+  default
+
 Still not done: the real-phone test from the work orders, with Mitchel's Suno song "End of the
 Day" (V2). Load it and judge it by ear. The tests above are objective checks, not Houston ears.
 
@@ -339,8 +361,8 @@ need it.
 npm install                      # Playwright
 npx playwright install chromium  # the browser the tests drive
 pip install numpy                # for the test song generator
-npm test                         # all five suites, about 5 minutes
-npm run test:quick               # just v3, v4 and desktop
+npm test                         # all six suites, about 5 minutes
+npm run test:quick               # just v3, v4, export and desktop
 npm test -- run_v4_tests.js      # one suite
 ```
 
@@ -354,6 +376,7 @@ with numpy, found as `python3`, `python` or `py -3`, plus ffmpeg), then runs:
 | `tests/run_v2_tests.js` | v2: Live FX and pads, Songs, phone emulation with the visualizer |
 | `tests/run_v3_tests.js` | v3: Deck B sync, sample pads, mic chain |
 | `tests/run_v4_tests.js` | v4: the queue, the bug fixes, offline use, every input, keys, monkey test, export checks |
+| `tests/run_export_tests.js` | export options: MP3 bitrates, 16/24-bit WAV, the size estimate, remembering the choice |
 | `tests/run_desktop_tests.js` | desktop: the packaged copy is complete and unchanged, the config agrees, it runs online and offline |
 
 The real-recording export check runs only if `tests/assets/real_house.mp3` exists. It isn't

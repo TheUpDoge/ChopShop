@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: export quality options
+
+- **MP3 bitrate.** Choose 128, 192, 256 or 320 kbps under Export. The default is now 192 kbps
+  (before this, every MP3 was 320 kbps, about two-thirds bigger than at 192).
+- **WAV bit depth.** Choose 16-bit (as before, dithered) or 24-bit.
+- **Size estimate.** Before you render, a line under the choice shows about how big the file
+  will be and how long, from your speed, chops and effects.
+- **Remembered.** The format, bitrate and bit depth stay as you left them next time.
+- **Tests.** `tests/run_export_tests.js` checks each bitrate through both MP3 encoders with
+  ffprobe, decodes both WAV depths, checks the estimate against real renders, and checks the
+  setting survives a reload.
+
 ## Unreleased: desktop app (Tauri pilot)
 
 - **Windows program.** Chop Shop now builds as a Windows program with an installer: the same web
